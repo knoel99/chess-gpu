@@ -4,3 +4,6 @@
 *.fdb_latexmk
 *.out
 *.toc
+*.lof
+*.lot
+__pycache__/

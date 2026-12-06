@@ -1,6 +1,7 @@
 """Figures (figs/*.pdf) et fragments LaTeX (gen/*.tex) du rapport de recherche, calculés depuis le moteur
-(src/matrix_chess) et depuis les données figées des incréments 1 et 2. Aucune valeur n'est recopiée à la main,
-sauf les pertes par profondeur de l'agent 3, citées depuis le rapport de l'incrément 1.
+(src/matrix_chess) et depuis les données figées de l'étude (donnees/). Aucune valeur n'est recopiée à la main.
+donnees/perte_profondeur.csv reprend la seule mesure qui n'existe pas en fichier brut : la perte du coup choisi
+selon la profondeur, mesurée sur un émulateur séquentiel du moteur (docs/etudes/2026-11-24_increment1-gpu/agent3.tex).
 
 Lancer depuis la racine : python docs/etudes/2026-11-25_synthese/gen_figures.py
 """
@@ -22,18 +23,14 @@ import matplotlib.pyplot as plt  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
-ETUDES = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 import torch  # noqa: E402
 
 from src.matrix_chess import gpu_engine as ge  # noqa: E402
 from src.matrix_chess import reduced  # noqa: E402
 from src.matrix_chess.engine import (KING, KING_DIRS, KNIGHT_DIRS, ORTHO_DIRS, WHITE, Game,  # noqa: E402
-                                     attacked_by, in_check, move_matrix, piece_moves, ray_attacks,
-                                     reverse_matrix, shift, step_attacks, to_uci)
-from src.matrix_chess.impose import impose  # noqa: E402
-from src.matrix_chess.invert_full_game import extended_matrix  # noqa: E402
-from src.matrix_chess.retro import is_smothered_mate, predecessors  # noqa: E402
+                                     attacked_by, in_check, move_matrix, piece_moves, ray_attacks, shift,
+                                     step_attacks, to_uci)
 
 C = ["#2a78d6", "#eb6834", "#1baf7a"]
 VIOLET = "#9a5bd0"
@@ -98,8 +95,8 @@ def milliers(n):
     return f"{int(n):,}".replace(",", "\\,")
 
 
-def lire(*chemin):
-    return list(csv.DictReader(open(os.path.join(ETUDES, *chemin))))
+def lire(nom):
+    return list(csv.DictReader(open(os.path.join(HERE, "donnees", nom))))
 
 
 # ----------------------------------------------------------------------------------------------- dessins
@@ -407,7 +404,6 @@ def coup(key, before, uci):
     flat = b.reshape(64)
     after = T @ flat
     assert np.array_equal(after.reshape(8, 8), play(uci, g=play(*before)).board), "T b = coup joué par le moteur"
-    R = reverse_matrix(T)
     Sq = sorted({f, t} | ({ec} if ec is not None else set()) | set(also or ()))
     if key == "pion":
         M = piece_moves(b, f // 8, f % 8, g.ep_square)
@@ -417,99 +413,11 @@ def coup(key, before, uci):
         board(ax[2], after.reshape(8, 8), "Après : $B' = \\mathrm{mat}(T\\,b)$", size=14)
         big(ax[3], T, Sq, "$T\\in\\mathbb{Z}^{64\\times64}$")
         save(fig, "coup_pion")
-    rb = (R @ after)[Sq]
-    ret = ("$R$ rend $b_S$ sans perte" if np.array_equal(rb, flat[Sq])
-           else "$R$ ne rend pas la pièce prise, dont la valeur est perdue")
-    fn = (lambda x: str(int(x)) if float(x).is_integer() else f"\\tfrac{{1}}{{{int(round(1 / x))}}}")
     write("coup_" + key,
-          f"\\[ S = ({', '.join(f'{name(i)}={i}' for i in Sq)}),\\quad T_S = {pm(T[np.ix_(Sq, Sq)])},\\quad "
+          f"Les cases qui changent sont $S = ({', '.join(f'{name(i)}={i}' for i in Sq)})$.\n"
+          f"\\[ T_S = {pm(T[np.ix_(Sq, Sq)])},\\quad "
           f"b_S = {pm(flat[Sq].reshape(-1, 1))}\\;\\longmapsto\\; (Tb)_S = {pm(after[Sq].reshape(-1, 1))} \\]\n"
-          f"\\[ R_S = {pm(R[np.ix_(Sq, Sq)], fn)},\\qquad (R\\,b')_S = {pm(rb.reshape(-1, 1))} \\]\n"
-          f"Ici, {ret}. La matrice $T = {ecriture(mv)}$ est de rang {np.linalg.matrix_rank(T.astype(float))} sur 64.")
-
-
-def composition():
-    ucis = ["e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "a7a6", "b5c6", "d7c6"]
-    g = Game()
-    src, coef = reduced.identity()
-    G = np.eye(64, dtype=np.int64)
-    b0 = g.board.reshape(64).copy()
-    for u in ucis:
-        mv = find(g, u)
-        G = move_matrix(mv[0], mv[1], promo=mv[2], extra_clear=mv[3], also=mv[4]) @ G
-        src, coef = reduced.compose(src, coef, reduced.pack([mv]))
-        g.push(mv)
-    assert np.array_equal(reduced.to_dense(src[0], coef[0]), G), "étiquettes (src, coef) = produit des T"
-    assert np.array_equal(G @ b0, g.board.reshape(64))
-    src, coef = src[0], coef[0]
-    lab, col = {}, {}
-    for i in range(64):
-        if coef[i] == 0:
-            lab[i], col[i] = "0", "#d6453d"
-        elif src[i] != i:
-            lab[i], col[i] = "←" + name(src[i]), C[0]
-    perdues = [name(j) for j in range(64) if not G[:, j].any() and b0[j]]
-    fig, ax = plt.subplots(1, 2, figsize=(8.5, 3.9), gridspec_kw=dict(width_ratios=[1, 1.05]))
-    board(ax[0], g.board, "Après 4…dxc6 : étiquettes de $G$", labels=lab, colors=col)
-    big(ax[1], G, [i for i in range(64) if i in lab], "$G = T_8 \\cdots T_1$")
-    save(fig, "composition")
-    write("composition", f"$G$ est de rang {np.linalg.matrix_rank(G.astype(float))} sur 64. Ses lignes nulles sont les "
-          f"cases vidées ({', '.join(name(i) for i in range(64) if coef[i] == 0)}). Ses colonnes nulles qui portaient "
-          f"une pièce au départ sont {' et '.join(perdues)}, les deux pièces prises")
-
-
-def retro():
-    b = position({"h1": 6, "h8": -6, "e5": 2, "a7": -1})
-    pre = predecessors(b, WHITE)
-    from_d3 = [(p, m) for p, m in pre if m[0] == idx("d3")]
-    noms = {-1: "un pion", -2: "un cavalier", -3: "un fou", -4: "une tour", -5: "une dame"}
-    fig, ax = plt.subplots(1, len(from_d3) + 1, figsize=(2.0 * (len(from_d3) + 1), 2.5))
-    board(ax[0], b, "$b$ : les blancs viennent\nde jouer un cavalier en e5", size=11, coords=False,
-          colors={idx("e5"): C[1]})
-    for a, (p, m) in zip(ax[1:], from_d3):
-        c = int(p[idx("e5") // 8, idx("e5") % 8])
-        board(a, p, f"$c = {c}$ : il a pris\n{noms[c]}" if c else "$c = 0$ : sans prise", size=11,
-              coords=False, colors={idx("d3"): C[0], idx("e5"): "#d6453d" if c else None}, arrow=(m[0], m[1]))
-        q = Game(p, turn=WHITE, castling="")
-        q.push(find(q, to_uci(m)))
-        assert np.array_equal(q.board, b), "chaque prédécesseur redonne b"
-    fig.tight_layout()
-    save(fig, "retro")
-    orig = sorted({name(m[0]) for _, m in pre})
-    write("retro", f"le moteur trouve {len(pre)} prédécesseurs légaux à un demi-coup, issus de {len(orig)} cases "
-          f"d'origine ({', '.join(orig)}), dont {len(from_d3)} depuis d3")
-
-
-def cimetiere():
-    g = play("e2e4", "d7d5")
-    mv = find(g, "e4d5")
-    T, _ = extended_matrix(mv, g.board.reshape(64), 64)
-    Sq = [mv[0], mv[1], 64]
-    x = np.zeros(94, int)
-    x[:64] = g.board.reshape(64)
-    y = (T @ x).astype(int)
-    assert np.array_equal(np.linalg.inv(T), T.T), "coup monomial : inverse = transposée"
-    write("cimetiere", f"\\tilde T_S = {pm(T[np.ix_(Sq, Sq)])},\\quad x_S = {pm(x[Sq].reshape(-1, 1))}"
-          f"\\;\\longmapsto\\; (\\tilde T x)_S = {pm(y[Sq].reshape(-1, 1))},\\quad \\det \\tilde T = "
-          f"{round(np.linalg.det(T)):+d}")
-
-
-def etouffe():
-    X = position({"f8": -4, "h8": -6, "g7": -1, "h7": -1, "e6": 5, "h6": 2, "g1": 6})
-    path, _ = impose(Game(X.copy(), 1, ""), is_smothered_mate, max_plies=3)
-    g = Game(X.copy(), 1, "")
-    etats = [(g.board.copy(), "Départ, trait aux blancs", None)]
-    for u in path:
-        mv = find(g, u)
-        g.push(mv)
-        etats.append((g.board.copy(), u, (mv[0], mv[1])))
-    assert is_smothered_mate(g)
-    fig, ax = plt.subplots(1, len(etats), figsize=(2.6 * len(etats), 2.9))
-    for a, (b, t, arr) in zip(ax, etats):
-        board(a, b, t, arrow=arr, size=12)
-    ax[-1].set_title(path[-1] + " : mat étouffé", fontsize=8)
-    save(fig, "etouffe")
-    write("etouffe", ", ".join(f"\\code{{{u}}}" for u in path))
+          f"La matrice s'écrit $T = {ecriture(mv)}$. Elle est de rang {np.linalg.matrix_rank(T.astype(float))} sur 64.")
 
 
 # ----------------------------------------------------------------------------------------------- GPU
@@ -778,21 +686,17 @@ def vagues():
 
 # ----------------------------------------------------------------------------------------------- code
 
-MODULES = [  # (fichier, rôle, couche)
+MODULES = [  # (fichier, rôle, couche) : les modules qu'utilise l'étude, sans la marche arrière ni l'interface web
     ("engine.py", "Référence : masques par décalages, matrices $T$ denses, \\code{Game}, nulles", "numpy"),
     ("reduced.py", "Forme réduite : plateaux $(N, 65)$, coups $(N, 6)$, étiquettes de $G$", "numpy"),
     ("reduced_gpu.py", "La même forme réduite en PyTorch, masques d'attaque par lots", "torch"),
     ("gpu_engine.py", "70 plans, décodage, \\code{expand}, \\code{perft}, évaluation, \\code{Searcher}", "torch"),
     ("gpu_kernels.py", "Noyau CUDA fusionné : coups légaux en bitboards, un fil par position", "CUDA"),
-    ("retro.py", "Relation arrière, prédécesseurs, rencontre au milieu, prédicats de mat", "numpy"),
-    ("impose.py", "Synthèse des buts et imposition d'une condition finale", "numpy"),
-    ("invert_full_game.py", "Espace à 94 dimensions, inversion d'une partie entière", "numpy"),
     ("validate.py", "Comparaison des coups légaux et des nulles avec \\code{python-chess}", "outil"),
     ("bench_gpu.py", "Perft sur GPU contre \\code{go perft} de Stockfish", "outil"),
     ("match.py", "Matchs contre Stockfish bridé, pendule, journal par coup", "outil"),
     ("duel.py", "Duel apparié entre deux réglages, écart d'Elo et intervalle", "outil"),
     ("analyse.py", "Évaluation Stockfish de chaque coup, filtre de qualité", "outil"),
-    ("webapp.py", "Interface web : parties, matrices $T$ et $G$, retour arrière", "outil"),
 ]
 
 
@@ -804,19 +708,19 @@ def architecture():
         txt = open(os.path.join(src, m)).read()
         lignes[m] = txt.count("\n")
         deps[m] = sorted({n for n in noms if n != m and (f"from .{n[:-3]} import" in txt or f"import {n[:-3]}" in txt)})
-    pos = {"engine.py": (6, 3), "reduced.py": (1.2, 2), "reduced_gpu.py": (3.6, 2), "gpu_kernels.py": (6, 2),
-           "retro.py": (8.4, 2), "invert_full_game.py": (10.8, 2), "webapp.py": (1.2, 1), "gpu_engine.py": (4.8, 1),
-           "impose.py": (8.4, 1), "validate.py": (10.8, 1), "bench_gpu.py": (1.2, 0), "match.py": (3.6, 0),
-           "duel.py": (6, 0), "analyse.py": (8.4, 0)}
+    pos = {"engine.py": (5.4, 3), "reduced.py": (1.8, 2), "reduced_gpu.py": (4.2, 2), "gpu_kernels.py": (6.6, 2),
+           "validate.py": (9.6, 2), "gpu_engine.py": (5.4, 1), "bench_gpu.py": (1.8, 0), "match.py": (4.2, 0),
+           "duel.py": (6.6, 0), "analyse.py": (9.0, 0)}
     teinte = {"numpy": C[0], "torch": C[1], "CUDA": VIOLET, "outil": MUTED}
-    fig, ax = plt.subplots(figsize=(10.5, 3.6))
+    fig, ax = plt.subplots(figsize=(9.5, 3.6))
     for m, (x, y) in pos.items():
         for d in deps[m]:
             if d in ("engine.py", "validate.py"):  # tout en dépend : dit dans la légende, pas tracé
                 continue
             x2, y2 = pos[d]
-            ax.annotate("", xy=(x2 + (1.05 if y2 == y else 0), y2 - .2 if y2 > y else y2 + .2 if y2 < y else y2),
-                        xytext=(x - (1.05 if y2 == y else 0), y + .2 if y2 > y else y - .2 if y2 < y else y),
+            dx = (1.05 if x2 < x else -1.05) if y2 == y else 0  # même rangée : de bord à bord
+            ax.annotate("", xy=(x2 + dx, y2 - .2 if y2 > y else y2 + .2 if y2 < y else y2),
+                        xytext=(x - dx, y + .2 if y2 > y else y - .2 if y2 < y else y),
                         arrowprops=dict(arrowstyle="-|>", color=MUTED, lw=1, shrinkA=0, shrinkB=0))
     for m, _, couche in MODULES:
         x, y = pos[m]
@@ -826,7 +730,7 @@ def architecture():
     ax.legend(handles=[matplotlib.patches.Patch(fc="white", ec=c, lw=1.4, label=t) for t, c in
                        (("référence numpy", C[0]), ("PyTorch", C[1]), ("CUDA", VIOLET), ("outils de mesure", MUTED))],
               ncol=4, fontsize=7, loc="upper center", bbox_to_anchor=(.5, 1.08))
-    ax.set_xlim(-.2, 12.2), ax.set_ylim(-.4, 3.5), ax.axis("off")
+    ax.set_xlim(.5, 10.8), ax.set_ylim(-.4, 3.5), ax.axis("off")
     save(fig, "architecture")
     write("modules", "\\begin{tabular}{l r >{\\raggedright\\arraybackslash}p{6.9cm} "
           ">{\\raggedright\\arraybackslash}p{3.3cm}}\n\\toprule\nModule & Lignes & Rôle & Importe\\\\\n\\midrule\n"
@@ -846,7 +750,7 @@ def perft():
     n = [ge.perft(B, cr, ep, WHITE, d) for d in range(1, 6)]
     assert n == ref, "perft de référence"
     write("perft_ref", ", ".join(milliers(v) for v in n))
-    p = lire("2026-11-24_increment1-gpu", "donnees", "perft_gpu.csv")
+    p = lire("perft_gpu.csv")
     lab, vals, cs = [], [], []
     for r in p:
         lab += [f"{r['position']}, GPU", f"{r['position']}, Stockfish"]
@@ -891,7 +795,7 @@ assert abs(perf_elo([(1500, .5), (1700, .5)])[0] - 1600) < 1e-6, "score moyen co
 
 
 def experiences():
-    ab = [r for r in lire("2026-11-24_increment1-gpu", "donnees", "ab_gpu.csv")
+    ab = [r for r in lire("ab_gpu.csv")
           if r["kind"] == "profondeur" and r["pos"] == "kiwipete" and r["qdepth"] == "4"]
     fig, ax = plt.subplots(1, 2, figsize=(9.5, 2.7))
     for s, c, lab in (("pleine", C[1], "pleine largeur"), ("ybw", C[0], "alpha-bêta YBW"),
@@ -913,12 +817,13 @@ def experiences():
     write("elagage", f"{milliers(plein)} nœuds en pleine largeur contre {milliers(ybw)} pour l'alpha-bêta YBW, "
           f"soit {fr(100 * ybw / plein, '.2f')}~\\%")
 
-    s = lire("2026-11-24_increment1-gpu", "donnees", "summary.csv")
+    s = lire("summary.csv")
     tags = list(dict.fromkeys(r["tag"] for r in s))
-    noms = {"v1-torch": "v1 PyTorch (3+0)", "v2-noyau-temps": "v2 noyau CUDA (3+0)", "v3-recursif": "v3 récursif (3+0)",
-            "v4-plein-ucielo": "v4 pleine largeur (60 s + 0,6 s)", "v4-hybride-ucielo": "v4 hybride, avec le bogue",
-            "v4b-hybride-ucielo-corrige": "v4b hybride corrigé (60 s + 0,6 s)",
-            "v4-hybride-machine": "v4 contre Stockfish sur 30 threads"}
+    noms = {"v1-torch": "version 1, PyTorch (3 min)", "v2-noyau-temps": "version 2, noyau CUDA (3 min)",
+            "v3-recursif": "version 3, récursive (3 min)",
+            "v4-plein-ucielo": "pleine largeur (60 s + 0,6 s)", "v4-hybride-ucielo": "configuration A avec le bogue",
+            "v4b-hybride-ucielo-corrige": "configuration A (60 s + 0,6 s)",
+            "v4-hybride-machine": "A avec le bogue, Stockfish sans bridage"}
     fig, ax = plt.subplots(figsize=(7, 2.5))
     for k, t in enumerate(tags):
         rr = [r for r in s if r["tag"] == t]
@@ -935,9 +840,9 @@ def experiences():
         write(cle, f"{milliers(round(R, -1))} [{milliers(round(a, -1))} ; {milliers(round(b, -1))}]")
     write("perf_parties", str(len(parties)))
 
-    # pertes Stockfish du coup choisi par profondeur : agent 3, rapport de l'incrément 1 (agent3.tex)
-    prof, perte = [4, 5, 6, 7, 8], [71, 57, 53, 23, 20]
-    ph = lire("2026-11-24_increment2", "analyse", "phases.csv")
+    pp = lire("perte_profondeur.csv")
+    prof, perte = [int(r["profondeur"]) for r in pp], [int(r["perte_cp"]) for r in pp]
+    ph = lire("phases.csv")
     fig, ax = plt.subplots(1, 2, figsize=(9.5, 2.6))
     ax[0].plot(prof, perte, "o-", color=C[0], ms=4)
     for x, y in zip(prof, perte):
@@ -958,7 +863,7 @@ def experiences():
           f"{fr(b['ours_perte_cp'], '.0f')} sur les coups {b['coups'].replace('-', ' à ')}, avec "
           f"{fr(b['ours_gaffes_pct'], '.0f')}~\\% de gaffes")
 
-    d = lire("2026-11-24_increment2", "donnees", "duel_synthese.csv")
+    d = lire("duel_synthese.csv")
     sc = [float(r["score_b"]) for r in d]
     xs, e, lo, hi = [], [], [], []
     for n in range(10, len(sc) + 1):
@@ -967,7 +872,7 @@ def experiences():
         xs.append(n), e.append(elo(m)), lo.append(elo(m - 1.96 * se)), hi.append(elo(m + 1.96 * se))
     fig, ax = plt.subplots(figsize=(6.5, 2.3))
     ax.fill_between(xs, lo, hi, color=C[0], alpha=.18, lw=0, label="intervalle à 95 %")
-    ax.plot(xs, e, color=C[0], lw=1.6, label="écart d'Elo, incrément 2 − incrément 1")
+    ax.plot(xs, e, color=C[0], lw=1.6, label="écart d'Elo, configuration B − configuration A")
     ax.axhline(0, color=MUTED, lw=.8)
     ax.set_ylim(-100, 600), ax.set_xlabel("parties jouées (10 s + 0,1 s)"), ax.set_ylabel("Elo")
     ax.legend(fontsize=6.5), ax.spines[["top", "right"]].set_visible(False), ax.grid(color=GRID, lw=.6)
@@ -982,7 +887,7 @@ def experiences():
 
 
 def tables_exp():
-    r = [x for x in lire("2026-11-24_increment2", "recherche", "tri_vagues_gpu.csv")
+    r = [x for x in lire("tri_vagues_gpu.csv")
          if x["mesure"] == "profondeur" and x["d_ou_budget"] == "6"]
     variantes = ["ybw:statique", "hybride:statique", "ybw:mvv", "adaptatif:mvv", "adaptatif:historique"]
     lignes = []
@@ -995,9 +900,9 @@ def tables_exp():
     write("tab_recherche", "\\begin{tabular}{lrrrrr}\\toprule position & YBW, statique & hybride, statique & YBW, MVV & "
           "adaptatif, MVV & adaptatif, hist.\\\\\\midrule\n" + "\\\\\n".join(lignes) + "\\\\\\bottomrule\\end{tabular}")
     lignes = []
-    for f, lab in (("plein", "pleine largeur"), ("hybride-statique", "hybride, tri statique (incrément 1)"),
-                   ("adaptatif-mvv", "adaptatif, tri MVV/LVA (incrément 2)")):
-        rr = lire("2026-11-24_increment2", "donnees", f"filtre_{f}.csv")
+    for f, lab in (("plein", "pleine largeur"), ("hybride-statique", "A : vagues hybrides, tri statique"),
+                   ("adaptatif-mvv", "B : vagues adaptatives, tri MVV/LVA")):
+        rr = lire(f"filtre_{f}.csv")
         p = sorted(float(x["perte_cp"]) for x in rr)
         lignes.append(" & ".join([lab, fr(mean(p), ".1f"), fr(p[len(p) // 2], ".0f"), f"{sum(x >= 100 for x in p)}~\\%",
                                   fr(mean(float(x["profondeur"]) for x in rr), ".2f")]))
@@ -1010,9 +915,8 @@ if __name__ == "__main__":
     for d in ("figs", "gen"):  # repartir de zéro : aucun fichier d'une version précédente ne survit
         shutil.rmtree(os.path.join(HERE, d), ignore_errors=True)
         os.makedirs(os.path.join(HERE, d))
-    for f in (vue_ensemble, plateau, decalage, pieces, glisseur, echec, composition, retro, cimetiere, etouffe,
-              lots, plans, vue_roi, bitboard, passes, arbre, intervalles, vagues, architecture, perft, experiences,
-              tables_exp):
+    for f in (vue_ensemble, plateau, decalage, pieces, glisseur, echec, lots, plans, vue_roi, bitboard, passes, arbre,
+              intervalles, vagues, architecture, perft, experiences, tables_exp):
         f()
         print("ok", f.__name__)
     for c in COUPS:

@@ -11,7 +11,7 @@ Les documents de théorie, qui restent des références vivantes, demeurent dans
 | 2026-11-23 | Rapport sur le moteur matriciel (générateur de figures seul) | [`2026-11-23_rapport-moteur-matriciel/`](2026-11-23_rapport-moteur-matriciel/) | source LaTeX absente du dépôt |
 | 2026-11-24 | Incrément 1 : moteur matriciel sur GPU, alpha-bêta par lots, matchs contre Stockfish | [`2026-11-24_increment1-gpu/`](2026-11-24_increment1-gpu/) | [`rapport_gpu.pdf`](2026-11-24_increment1-gpu/rapport_gpu.pdf) |
 | 2026-11-24 | Incrément 2 : qualité coup par coup, tri des coups, vagues adaptatives, pendule, duel de 200 parties | [`2026-11-24_increment2/`](2026-11-24_increment2/) | [`rapport_inc2.pdf`](2026-11-24_increment2/rapport_inc2.pdf) |
-| 2026-11-25 | Rapport de recherche : état de l'art, le moteur matriciel, résultats et perspectives (réécrit le 2026-12-06) | [`2026-11-25_synthese/`](2026-11-25_synthese/) | [`synthese.pdf`](2026-11-25_synthese/synthese.pdf) |
+| 2026-11-25 | Rapport de recherche : un moteur d'échecs matriciel sur GPU, du débit à la force de jeu (réécrit le 2026-12-06 au format mémoire) | [`2026-11-25_synthese/`](2026-11-25_synthese/) | [`synthese.pdf`](2026-11-25_synthese/synthese.pdf) |
 
 Documents de théorie, par date de création : [`docs/model.md`](../model.md) et
 [`docs/king_matrix.md`](../king_matrix.md) (2026-02-15), [`docs/matrix_chess.md`](../matrix_chess.md)
@@ -155,26 +155,29 @@ mesures de tri et de vagues sur GPU.
 
 ## 2026-11-25 — Rapport de recherche : jouer aux échecs par le calcul matriciel sur GPU
 
-Réécrit le 2026-12-06 en rapport de recherche standard, à lire d'une traite.
+Réécrit le 2026-12-06 au format d'un mémoire de recherche. L'étude est autonome : elle ne renvoie à
+aucune autre étude du journal et ne traite qu'une question.
 
-**Question.** Les règles des échecs s'écrivent-elles en opérations matricielles, ce calcul va-t-il
-plus vite sur GPU que Stockfish, et ce débit rend-il le moteur plus fort ?
+**Question.** Un moteur d'échecs dont toutes les règles sont écrites en opérations matricielles, et
+qui s'exécute par lots sur GPU, peut-il convertir son débit en force de jeu ?
 
-**Contenu.** Un rapport de 30 pages, en paragraphes de moins de 100 mots :
-- un résumé structuré (contexte, objectif, méthode, résultats, conclusion) et quatre points clés ;
-- un état de l'art sourcé : recherche arborescente, évaluation, bitboards et plans d'AlphaZero,
-  alpha-bêta parallèle, GPU et jeux, algèbre $(\max, +)$, analyse rétrograde, mesure de la force ;
-- l'approche : douze propositions, les six pièces avec leur matrice et leur forme réduite à six
-  entiers, la marche arrière, le calcul par lots, le noyau CUDA et la recherche par vagues ;
-- le protocole, les résultats, une discussion avec ses limites, et sept perspectives ;
-- en annexe, les preuves, les exemples calculés par le moteur, les notations, un glossaire et le
-  code.
+**Contenu.** Un rapport de 43 pages, en paragraphes de moins de 100 mots :
+- les pages liminaires : page de titre, résumé et mots-clés, abstract et keywords, table des
+  matières, listes des figures et des tableaux, notations et glossaire ;
+- une introduction générale : contexte, problématique, objectifs, contributions et organisation ;
+- six chapitres : état de l'art, formulation matricielle des règles (neuf propositions, les six
+  pièces avec leur matrice et leur forme réduite à six entiers), exécution par lots sur GPU,
+  recherche par lots, expérimentations et résultats, discussion ;
+- une conclusion générale avec cinq perspectives, la bibliographie, et trois annexes : les preuves,
+  les exemples calculés par le moteur, les données et le code.
 
 **Ce qu'elle ajoute.** Un Elo de performance estimé par maximum de vraisemblance, environ 1 770
 [1 490 ; 2 040] en pleine largeur et 2 010 [1 710 ; 2 310] avec l'alpha-bêta, sur 12 parties chacun.
 La calibration de `UCI_Elo` dans Stockfish 16 (120 s plus 1 s, liste CCRL Blitz à 100 points près)
 diffère de notre cadence de 60 s plus 0,6 s. Les tests ont été relancés sur processeur le
-2026-12-06 : 76 réussis, 1 réservé au GPU, et 9 263 positions identiques à `python-chess`.
+2026-12-06 : 67 réussis, 1 réservé au GPU, et 9 263 positions identiques à `python-chess`.
+
+**Données.** Les mesures citées sont copiées dans `donnees/`, que `gen_figures.py` lit seul.
 
 **Outils.** `gen_figures.py` calcule les figures et les exemples depuis le moteur et vérifie chaque
 égalité annoncée. `controle_paragraphes.py` échoue si un paragraphe atteint 100 mots.

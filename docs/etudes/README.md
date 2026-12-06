@@ -162,7 +162,8 @@ aucune autre étude du journal et ne traite qu'une question.
 qui s'exécute par lots sur GPU, peut-il convertir son débit en force de jeu ?
 
 **Contenu.** Un rapport de 43 pages, en paragraphes de moins de 100 mots :
-- les pages liminaires : page de titre, résumé et mots-clés, abstract et keywords, table des
+- les pages liminaires : page de titre, résumé et abstract sur le modèle des thèses françaises
+  (titre, texte continu sans intertitre de 1 700 à 4 000 caractères, six mots clés), table des
   matières, listes des figures et des tableaux, notations et glossaire ;
 - une introduction générale : contexte, problématique, objectifs, contributions et organisation ;
 - six chapitres : état de l'art, formulation matricielle des règles (neuf propositions, les six

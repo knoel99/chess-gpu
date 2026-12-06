@@ -11,7 +11,7 @@
 \usepackage{float}
 \usepackage{enumitem}
 \usepackage{fancyvrb}
-\usepackage[skins,breakable]{tcolorbox}
+\usepackage{xcolor}
 \usepackage[font={small,it},labelfont={bf,up},labelsep=period]{caption}
 \usepackage[hidelinks]{hyperref}
 \frenchsetup{StandardItemLabels=true}
@@ -20,10 +20,7 @@
 \setlist{itemsep=3pt,topsep=4pt}
 \newcommand{\code}[1]{\texttt{#1}}
 \newcommand{\shift}{\mathrm{shift}}
-\definecolor{bleu}{HTML}{2a78d6}
 \definecolor{gris}{HTML}{52514e}
-\newtcolorbox{question}{enhanced,colback=bleu!4,colframe=bleu!4,borderline west={2.5pt}{0pt}{bleu},
-  boxrule=0pt,arc=0pt,left=10pt,right=6pt,top=6pt,bottom=6pt}
 \DefineVerbatimEnvironment{commandes}{Verbatim}{fontsize=\small,frame=leftline,framesep=8pt,
   rulecolor=\color{gris!40},xleftmargin=6pt}
 \theoremstyle{plain}
@@ -35,73 +32,96 @@
 % ======================================================================================== page de titre
 \begin{titlepage}
 \centering
-\vspace*{1.5cm}
-{\large\scshape Rapport de recherche\par}
-\vspace{3.5cm}
-\rule{\textwidth}{0.6pt}\par\vspace{0.5cm}
+{\large\scshape Projet chess-gpu\par}
+\vspace{4cm}
+\rule{\textwidth}{0.6pt}\par\vspace{0.6cm}
 {\LARGE\bfseries Jouer aux échecs par le calcul matriciel sur GPU\par}
 \vspace{0.4cm}
-{\large Débit, profondeur et force de jeu d'un moteur entièrement matriciel\par}
-\vspace{0.5cm}\rule{\textwidth}{0.6pt}\par
+{\large\itshape Débit, profondeur et force de jeu d'un moteur entièrement matriciel\par}
+\vspace{0.6cm}\rule{\textwidth}{0.6pt}\par
+\vspace{2.5cm}
+{\large Rapport de recherche\par}
 \vfill
-{\large Projet \code{chess-gpu}\par}
-\vspace{0.4cm}
 {Décembre 2026\par}
 \end{titlepage}
 
-% ======================================================================================== pages liminaires
+% ======================================================================================== résumés
 \pagenumbering{roman}
+\pagestyle{headings}
+\pdfbookmark[0]{Résumé}{resume}
+\begin{center}
+{\large\bfseries Jouer aux échecs par le calcul matriciel sur GPU\par}
+\smallskip
+{Débit, profondeur et force de jeu d'un moteur entièrement matriciel\par}
+\end{center}
+\bigskip
 
-\chapter*{Résumé}
-Les moteurs d'échecs les plus forts explorent l'arbre des coups sur processeur, une position après
-l'autre. Les processeurs graphiques (GPU) appliquent au contraire la même opération à des millions
-de données. Ce rapport étudie un moteur d'échecs entièrement matriciel, exécuté par lots sur GPU, et
-cherche à savoir si son débit peut se convertir en force de jeu.
+\noindent\textbf{Résumé :} Les moteurs d'échecs les plus forts explorent l'arbre des coups sur
+processeur, une position après l'autre. Les processeurs graphiques (GPU) appliquent au contraire la
+même opération à des millions de données à la fois. Ce rapport étudie un moteur d'échecs
+entièrement matriciel, exécuté par lots sur GPU. Il cherche à savoir si le débit d'un tel moteur peut
+se convertir en force de jeu.
 
 Nous écrivons toutes les règles du jeu en opérations matricielles. Une position est un vecteur de 64
-entiers, un déplacement un décalage de matrice, et un coup une matrice $64\times64$ que l'on réduit
-à six entiers. Neuf propositions établissent ces écritures. Nous en tirons une génération de coups
-légaux par lots, un noyau CUDA, et un alpha-bêta exact qui traite des millions de positions à la
-fois, relié à une convergence d'intervalles.
+entiers, un déplacement est un décalage de matrice, et un coup est une matrice $64\times64$ que l'on
+réduit à six entiers. Neuf propositions établissent ces écritures. Nous en tirons une génération de
+coups légaux par lots, un noyau CUDA, et un alpha-bêta exact qui traite des millions de positions à
+la fois. Cet alpha-bêta se lit comme la règle d'arrêt d'une convergence d'intervalles.
 
-Le moteur produit les mêmes coups que la bibliothèque de référence \code{python-chess} sur 9\,263
-positions. Sur une RTX PRO 6000, il compte $5{,}1\times10^{10}$ positions par seconde, 157 fois plus
-que Stockfish sur un cœur. En pleine largeur, il plafonne pourtant à 4 à 6 demi-coups. L'alpha-bêta
-par lots le porte à un Elo de performance d'environ 2\,010, à 300 points près. Un meilleur tri des
-coups et une meilleure gestion du temps lui ajoutent 127 Elo, mesurés sur 200 parties.
+Le moteur produit les mêmes coups que la bibliothèque \code{python-chess} sur 9\,263 positions
+tirées de parties aléatoires. Sur
+une RTX PRO 6000, il compte $5{,}1\times10^{10}$ positions par seconde, 157 fois plus que Stockfish
+sur un cœur. En pleine largeur, il plafonne pourtant à 4 à 6 demi-coups. L'alpha-bêta par lots le
+porte à un Elo de performance d'environ 2\,010 contre Stockfish bridé, à 300 points près. Un meilleur
+tri des coups et une meilleure gestion du temps lui ajoutent 127 Elo dans un duel de 200 parties.
 
 Le débit brut ne fait donc pas la force. La profondeur, obtenue par l'élagage et le tri des coups,
-décide de la qualité du jeu. La formulation matricielle rend cet élagage vérifiable et l'adapte au
-calcul par lots.
+décide de la qualité du jeu. Le moteur perd d'ailleurs ses parties à la sortie de l'ouverture, vers
+le dixième coup. La formulation matricielle rend cet élagage vérifiable, puisque la recherche
+exhaustive sert de référence exacte, et l'adapte au calcul par lots. Une table de transposition sur
+GPU est la prochaine étape pour gagner en profondeur.
 
-\medskip\noindent\textbf{Mots-clés :} échecs, GPU, algèbre linéaire, alpha-bêta, semi-anneau
-$(\max, +)$, calcul par lots, génération de coups.
+\medskip
+\noindent\textbf{Mots clés :} échecs, GPU, algèbre linéaire, alpha-bêta, calcul par lots,
+génération de coups.
 
-\chapter*{Abstract}
+\clearpage
+\pdfbookmark[0]{Abstract}{abstract}
 \begin{otherlanguage}{english}
-The strongest chess engines search the game tree on a CPU, one position at a time. Graphics
-processors (GPUs), on the contrary, apply the same operation to millions of data items at once. This
-report studies a fully matrix-based chess engine running in batches on a GPU, and asks whether its
-throughput can be turned into playing strength.
+\begin{center}
+{\large\bfseries Playing chess by matrix computation on GPU\par}
+\smallskip
+{Throughput, depth and playing strength of a fully matrix-based engine\par}
+\end{center}
+\bigskip
+
+\noindent\textbf{Abstract:} The strongest chess engines search the game tree on a CPU, one position
+at a time. Graphics processors (GPUs), on the contrary, apply the same operation to millions of data
+items at once. This report studies a fully matrix-based chess engine that runs in batches on a GPU.
+It asks whether the throughput of such an engine can be turned into playing strength.
 
 We write all the rules of chess as matrix operations. A position is a vector of 64 integers, a move
 pattern is a matrix shift, and a move is a $64\times64$ matrix that reduces to six integers. Nine
 propositions establish these formulations. From them we derive batched legal move generation, a
-CUDA kernel, and an exact alpha-beta search over millions of positions at once, linked to an
-interval convergence.
+CUDA kernel, and an exact alpha-beta search over millions of positions at once. This alpha-beta
+search reads as the stopping rule of an interval convergence.
 
-The engine produces the same moves as the reference library \code{python-chess} on 9,263
-positions. On an RTX PRO 6000 it counts $5.1\times10^{10}$ positions per second, 157 times
-Stockfish on one core. A full-width search nevertheless stops at 4 to 6 plies. Batched alpha-beta
-raises the engine to a performance rating of about 2,010 Elo, within 300 points. Better move
-ordering and time management add a further 127 Elo, measured over 200 games.
+The engine produces the same moves as the \code{python-chess} library on 9,263 positions drawn
+from random games. On an
+RTX PRO 6000 it counts $5.1\times10^{10}$ positions per second, 157 times Stockfish on one core. A
+full-width search nevertheless stops at 4 to 6 plies. Batched alpha-beta raises the engine to a
+performance rating of about 2,010 Elo against limited-strength Stockfish, within 300 points. Better
+move ordering and time management add a further 127 Elo in a 200-game match.
 
 Raw throughput therefore does not make strength. Depth, obtained through pruning and move ordering,
-decides the quality of play. The matrix formulation makes this pruning verifiable and adapts it to
-batch computation.
+decides the quality of play. The engine indeed loses its games just after the opening, around
+move 10. The matrix formulation makes this pruning verifiable, since the
+exhaustive search serves as an exact reference, and adapts it to batch computation. A transposition
+table on the GPU is the next step towards greater depth.
 
-\medskip\noindent\textbf{Keywords:} chess, GPU, linear algebra, alpha-beta, $(\max, +)$ semiring,
-batch computation, move generation.
+\medskip
+\noindent\textbf{Keywords:} chess, GPU, linear algebra, alpha-beta, batch computation, move
+generation.
 \end{otherlanguage}
 
 \tableofcontents
@@ -110,6 +130,7 @@ batch computation, move generation.
 
 \chapter*{Notations et glossaire}
 \addcontentsline{toc}{chapter}{Notations et glossaire}
+\markboth{\MakeUppercase{Notations et glossaire}}{\MakeUppercase{Notations et glossaire}}
 
 \section*{Notations}
 \begin{table}[H]
@@ -160,7 +181,7 @@ frères.
 \pagenumbering{arabic}
 \chapter*{Introduction générale}
 \addcontentsline{toc}{chapter}{Introduction générale}
-\markboth{Introduction générale}{Introduction générale}
+\markboth{\MakeUppercase{Introduction générale}}{\MakeUppercase{Introduction générale}}
 
 \section*{Contexte}
 En 1950, Claude Shannon décrivait deux façons de faire jouer une machine aux échecs
@@ -182,10 +203,10 @@ branchements.
 
 \section*{Problématique}
 Ce rapport porte sur une seule question.
-\begin{question}
+\begin{quote}
 \itshape Un moteur d'échecs dont toutes les règles sont écrites en opérations matricielles, et qui
 s'exécute par lots sur GPU, peut-il convertir son débit en force de jeu ?
-\end{question}
+\end{quote}
 Y répondre demande trois étapes. Il faut d'abord écrire les règles sans aucun test propre à une
 position. Il faut ensuite exécuter ce calcul par lots et mesurer son débit. Il faut enfin chercher
 le meilleur coup avec ces lots, et mesurer la force de jeu obtenue.
@@ -997,7 +1018,7 @@ n'a tourné que sur un modèle de GPU.
 % ======================================================================================== conclusion
 \chapter*{Conclusion générale et perspectives}
 \addcontentsline{toc}{chapter}{Conclusion générale et perspectives}
-\markboth{Conclusion générale et perspectives}{Conclusion générale et perspectives}
+\markboth{\MakeUppercase{Conclusion générale et perspectives}}{\MakeUppercase{Conclusion générale et perspectives}}
 
 \section*{Conclusion}
 Ce rapport posait une question. Un moteur d'échecs entièrement matriciel, exécuté par lots sur GPU,

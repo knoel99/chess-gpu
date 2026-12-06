@@ -11,7 +11,7 @@ Les documents de théorie, qui restent des références vivantes, demeurent dans
 | 2026-11-23 | Rapport sur le moteur matriciel (générateur de figures seul) | [`2026-11-23_rapport-moteur-matriciel/`](2026-11-23_rapport-moteur-matriciel/) | source LaTeX absente du dépôt |
 | 2026-11-24 | Incrément 1 : moteur matriciel sur GPU, alpha-bêta par lots, matchs contre Stockfish | [`2026-11-24_increment1-gpu/`](2026-11-24_increment1-gpu/) | [`rapport_gpu.pdf`](2026-11-24_increment1-gpu/rapport_gpu.pdf) |
 | 2026-11-24 | Incrément 2 : qualité coup par coup, tri des coups, vagues adaptatives, pendule, duel de 200 parties | [`2026-11-24_increment2/`](2026-11-24_increment2/) | [`rapport_inc2.pdf`](2026-11-24_increment2/rapport_inc2.pdf) |
-| 2026-11-25 | Synthèse pédagogique : du plateau au GPU, la théorie pas à pas, fils conducteurs et hypothèses | [`2026-11-25_synthese/`](2026-11-25_synthese/) | [`synthese.pdf`](2026-11-25_synthese/synthese.pdf) |
+| 2026-11-25 | Rapport de recherche : état de l'art, le moteur matriciel, résultats et perspectives (réécrit le 2026-12-06) | [`2026-11-25_synthese/`](2026-11-25_synthese/) | [`synthese.pdf`](2026-11-25_synthese/synthese.pdf) |
 
 Documents de théorie, par date de création : [`docs/model.md`](../model.md) et
 [`docs/king_matrix.md`](../king_matrix.md) (2026-02-15), [`docs/matrix_chess.md`](../matrix_chess.md)
@@ -153,30 +153,28 @@ mesures de tri et de vagues sur GPU.
 
 ---
 
-## 2026-11-25 — Synthèse : jouer aux échecs avec des matrices
+## 2026-11-25 — Rapport de recherche : jouer aux échecs par le calcul matriciel sur GPU
 
-**Question.** Comment expliquer tout le projet d'une traite, de l'échiquier au GPU, en séparant
-ce qui relève de la théorie, de sa vérification, du code et des mesures ?
+Réécrit le 2026-12-06 en rapport de recherche standard, à lire d'une traite.
 
-**Contenu.** Un rapport de 46 pages, avec un résumé structuré (contexte, objectif, méthode,
-résultats, conclusion) et cinq parties de statut différent :
-- **I. Théorie.** Douze propositions démontrées. Les six pièces une par une (pas fixe, rayons,
-  pion), la légalité, la matrice d'un coup $T = I - E_{ff} - E_{tt} + k\,E_{tf}$ et sa forme
-  réduite à six entiers, l'opérateur d'une partie, le cimetière et la relation arrière, les 70
-  plans, la symétrie de l'attaque, l'évaluation comme produit scalaire, negamax en $(\max, +)$ et
-  l'alpha-bêta comme convergence d'intervalles $[L, U]$.
-- **II. Calculs préparatoires.** Quatorze exemples chiffrés, chacun renvoyant à ce qu'il vérifie,
-  dont un par pièce (masque, matrice, forme réduite, plan) et une pièce clouée, puis les tests de
-  conformité relancés sur processeur : 77 tests, dont 76 réussis et 1 réservé au GPU, et 9 263
-  positions identiques à `python-chess`.
-- **III. Architecture du code et noyaux.** Les 14 modules et leurs dépendances, les trois
-  écritures d'un coup (dense, réduite, bitboards), le chemin d'un lot dans `expand`, le noyau CUDA
-  (un fil par position, clouages et masque de parade, trois passes, code d'un coup), le
-  `Searcher` et les outils de mesure avec leurs formules.
-- **IV. Résultats de l'étude.** Protocole, puis débit, force en partie, effet de l'élagage,
-  qualité des coups et duel.
-- **V. Discussion.** Quatre leçons, les limites des mesures, et sept hypothèses classées, chacune
-  avec son protocole de mesure.
+**Question.** Les règles des échecs s'écrivent-elles en opérations matricielles, ce calcul va-t-il
+plus vite sur GPU que Stockfish, et ce débit rend-il le moteur plus fort ?
 
-**Données.** Aucune nouvelle mesure sur GPU. `gen_figures.py` calcule les figures et les valeurs
-des parties II et III depuis le moteur, et trace les données figées des incréments 1 et 2.
+**Contenu.** Un rapport de 30 pages, en paragraphes de moins de 100 mots :
+- un résumé structuré (contexte, objectif, méthode, résultats, conclusion) et quatre points clés ;
+- un état de l'art sourcé : recherche arborescente, évaluation, bitboards et plans d'AlphaZero,
+  alpha-bêta parallèle, GPU et jeux, algèbre $(\max, +)$, analyse rétrograde, mesure de la force ;
+- l'approche : douze propositions, les six pièces avec leur matrice et leur forme réduite à six
+  entiers, la marche arrière, le calcul par lots, le noyau CUDA et la recherche par vagues ;
+- le protocole, les résultats, une discussion avec ses limites, et sept perspectives ;
+- en annexe, les preuves, les exemples calculés par le moteur, les notations, un glossaire et le
+  code.
+
+**Ce qu'elle ajoute.** Un Elo de performance estimé par maximum de vraisemblance, environ 1 770
+[1 490 ; 2 040] en pleine largeur et 2 010 [1 710 ; 2 310] avec l'alpha-bêta, sur 12 parties chacun.
+La calibration de `UCI_Elo` dans Stockfish 16 (120 s plus 1 s, liste CCRL Blitz à 100 points près)
+diffère de notre cadence de 60 s plus 0,6 s. Les tests ont été relancés sur processeur le
+2026-12-06 : 76 réussis, 1 réservé au GPU, et 9 263 positions identiques à `python-chess`.
+
+**Outils.** `gen_figures.py` calcule les figures et les exemples depuis le moteur et vérifie chaque
+égalité annoncée. `controle_paragraphes.py` échoue si un paragraphe atteint 100 mots.

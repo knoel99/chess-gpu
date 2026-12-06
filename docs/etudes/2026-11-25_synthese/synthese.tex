@@ -3,7 +3,7 @@
 \usepackage[utf8]{inputenc}
 \usepackage[french]{babel}
 \usepackage{lmodern}
-\usepackage[margin=2.2cm]{geometry}
+\usepackage[margin=2.3cm]{geometry}
 \usepackage{amsmath,amssymb,amsthm}
 \usepackage{booktabs}
 \usepackage{array}
@@ -17,1050 +17,716 @@
 \frenchsetup{StandardItemLabels=true}
 
 \setlength{\emergencystretch}{3em}
-\setlist{itemsep=2pt,topsep=4pt}
+\setlist{itemsep=3pt,topsep=4pt}
 \newcommand{\code}[1]{\texttt{#1}}
 \newcommand{\shift}{\mathrm{shift}}
 \definecolor{bleu}{HTML}{2a78d6}
-\definecolor{orange}{HTML}{eb6834}
-\definecolor{vert}{HTML}{1baf7a}
 \definecolor{gris}{HTML}{52514e}
 \newtcolorbox{note}{breakable,enhanced,colback=bleu!4,colframe=bleu!4,borderline west={2.5pt}{0pt}{bleu},
-  boxrule=0pt,arc=0pt,left=10pt,right=6pt,top=4pt,bottom=4pt}
-\DefineVerbatimEnvironment{python}{Verbatim}{fontsize=\small,frame=leftline,framesep=8pt,
+  boxrule=0pt,arc=0pt,left=10pt,right=6pt,top=5pt,bottom=5pt}
+\DefineVerbatimEnvironment{commandes}{Verbatim}{fontsize=\small,frame=leftline,framesep=8pt,
   rulecolor=\color{gris!40},xleftmargin=6pt}
-\newcounter{calcul}
-\newcommand{\calcul}[2]{\refstepcounter{calcul}\subsection*{Calcul \thecalcul. #1}%
-  \addcontentsline{toc}{subsection}{Calcul \thecalcul. #1}%
-  \noindent\textcolor{gris}{\small Vérifie #2.}\par\smallskip}
-\renewcommand{\thepart}{\Roman{part}}
 \theoremstyle{plain}
 \newtheorem{proposition}{Proposition}
 \renewcommand{\proofname}{Preuve}
 
-\title{Jouer aux échecs avec des matrices\\[4pt]
-\large Écrire les règles en algèbre linéaire, les exécuter sur GPU, et mesurer ce que cela vaut\\[2pt]
-\normalsize Rapport de synthèse du projet \code{chess-gpu}}
-\author{Branche \code{claude/zen-pasteur-vjg9yx}}
-\date{25 novembre 2026}
+\title{Jouer aux échecs par le calcul matriciel sur GPU\\[6pt]
+\large Débit, profondeur et force de jeu d'un moteur entièrement matriciel}
+\author{Projet \code{chess-gpu}\\[2pt]\small Rapport de recherche}
+\date{6 décembre 2026}
 
 \begin{document}
 \maketitle
 
 \begin{abstract}
-\noindent\textbf{Contexte.} Un moteur d'échecs classique parcourt l'arbre des coups avec des
-boucles et des tests, sur processeur. Une carte graphique, elle, applique la même opération à des
-millions de données en parallèle.
+\noindent\textbf{Contexte.} Les moteurs d'échecs les plus forts explorent l'arbre des coups sur
+processeur, une position après l'autre. Les cartes graphiques appliquent la même opération à des
+millions de données à la fois. Aux échecs, elles servent surtout à évaluer des positions avec un
+réseau de neurones.
 
-\smallskip\noindent\textbf{Objectif.} Nous avons voulu savoir si l'on peut écrire toutes les
-règles des échecs en opérations matricielles, les exécuter par lots sur GPU, et obtenir ainsi un
-moteur plus rapide, puis plus fort, que Stockfish.
+\smallskip\noindent\textbf{Objectif.} Nous voulions savoir si toutes les règles des échecs
+s'écrivent en opérations matricielles, si ce calcul va plus vite sur GPU que Stockfish, et si ce
+débit rend le moteur plus fort.
 
-\smallskip\noindent\textbf{Méthode.} Nous codons une position par un vecteur de 64 entiers, un
-déplacement par un décalage de matrice, et un coup par une matrice $64\times64$, que nous
-réduisons ensuite à une ligne de six entiers. Douze propositions démontrées fondent ces écritures.
-Nous en tirons une génération de coups par lots, une recherche écrite dans le semi-anneau
-$(\max,+)$, et un alpha-bêta exact formulé comme une convergence d'intervalles. Le code suit trois
-niveaux, une référence en \code{numpy}, une forme réduite en PyTorch et un noyau CUDA en
-bitboards. Nous vérifions chaque écriture par un calcul du moteur sur processeur. Nous mesurons
-ensuite le débit par le test \emph{perft}, et la force par des matchs contre Stockfish 16 et par
-un duel de 200 parties entre deux versions du moteur, sur une RTX PRO 6000.
+\smallskip\noindent\textbf{Méthode.} Une position devient un vecteur de 64 entiers, un déplacement
+un décalage de matrice, et un coup une matrice $64\times64$ que l'on réduit à six entiers. Douze
+propositions fondent ces écritures. Nous en tirons une génération de coups par lots, un noyau CUDA
+et un alpha-bêta exact par lots. Nous mesurons le débit par le test perft, et la force par des
+matchs contre Stockfish~16 et par un duel de 200 parties.
 
-\smallskip\noindent\textbf{Résultats.} Sur la position Kiwipete, le GPU compte les positions
-157 fois plus vite que Stockfish sur un cœur. Ce débit ne suffit pas, car la recherche en pleine
-largeur plafonne à 4 à 6 demi-coups et marque 5,5 points sur 14. L'alpha-bêta par lots porte ce
-score à 7,5 sur 14. Le tri des coups, les vagues adaptatives et la gestion du temps ajoutent
-ensuite $+127$ Elo, avec un intervalle de confiance à 95~\% de $[+90 ; +167]$. Nos parties se
-perdent entre les coups 11 et 20.
+\smallskip\noindent\textbf{Résultats.} Sur une RTX PRO 6000, le moteur compte $5{,}1\times10^{10}$
+positions par seconde, 157 fois plus que Stockfish sur un cœur. En cherchant tous les coups, il
+plafonne à 4 à 6 demi-coups et marque 5,5 points sur 14. L'alpha-bêta par lots porte ce score à
+7,5 sur 14, soit un Elo de performance d'environ 2\,010, à 300 points près. Le tri des coups et la
+gestion du temps ajoutent ensuite 127 Elo.
 
-\smallskip\noindent\textbf{Conclusion.} Les échecs s'écrivent entièrement en matrices, et ce
-calcul est très rapide sur GPU. La force de jeu dépend pourtant de la profondeur atteinte, donc de
-la sélection des coups. Nous proposons sept hypothèses pour la suite, chacune avec son protocole
-de mesure.
+\smallskip\noindent\textbf{Conclusion.} Les échecs s'écrivent entièrement en algèbre linéaire, et
+ce calcul est très rapide sur GPU. La force de jeu dépend pourtant de la profondeur atteinte, donc
+de la sélection des coups, et non du débit brut. Nous proposons sept pistes, chacune avec son
+protocole de mesure.
+
+\smallskip\noindent\textbf{Mots-clés.} Échecs, GPU, algèbre linéaire, alpha-bêta, semi-anneau
+$(\max, +)$, analyse rétrograde, génération de coups.
 \end{abstract}
+
+\begin{note}
+\textbf{Points clés}
+\begin{itemize}
+\item Toutes les règles des échecs, roque et prise en passant compris, s'écrivent avec des
+décalages de matrices et des produits.
+\item Un coup est une matrice $64\times64$ qui ne dépend que de ses cases de départ et d'arrivée.
+Elle se réduit à six entiers, ce qui permet de jouer des millions de coups d'un seul calcul.
+\item Sur GPU, le moteur compte les positions 157 fois plus vite que Stockfish sur un cœur, mais
+joue moins bien, faute de profondeur.
+\item L'élagage et le tri des coups, adaptés au calcul par lots, valent plus que le débit. Ils
+rapportent 127 Elo entre nos deux versions.
+\end{itemize}
+\end{note}
 
 \tableofcontents
 
 % =====================================================================================================
-\section*{Vue d'ensemble}
-\addcontentsline{toc}{section}{Vue d'ensemble}
+\section{Introduction}\label{sec:intro}
 
-Ce rapport reprend le projet \code{chess-gpu} depuis le début. Il s'adresse à un lecteur qui
-connaît les règles des échecs et le produit de matrices, sans plus. Il est divisé en cinq
-parties, dont les affirmations n'ont pas le même statut.
+En 1950, Claude Shannon décrivait deux façons de faire jouer une machine aux échecs
+\cite{shannon}. La première examine tous les coups jusqu'à une profondeur fixe. La seconde ne suit
+que les coups plausibles. Shannon jugeait la première trop lente. Soixante-quinze ans plus tard,
+les cartes graphiques offrent une puissance de calcul qu'il n'imaginait pas. Faut-il alors reposer
+sa question, et la force brute devient-elle enfin rentable ?
 
-\begin{table}[H]
-\centering\small
-\begin{tabular}{>{\raggedright\arraybackslash}p{3.1cm}>{\raggedright\arraybackslash}p{5.9cm}>{\raggedright\arraybackslash}p{5.9cm}}
-\toprule
-Partie & Ce que vous y trouvez & Comment c'est établi\\
-\midrule
-\textbf{I. Théorie} & Les définitions, les formules et douze propositions, pièce par pièce, du
-plateau à la recherche. & Par le raisonnement. Chaque proposition a sa preuve. Rien n'y dépend
-d'une mesure.\\
-\textbf{II. Calculs préparatoires} & Les exemples chiffrés, une pièce après l'autre, et les
-tests de conformité. & Par un calcul exact du moteur, sur processeur. Le résultat est le même à
-chaque exécution.\\
-\textbf{III. Architecture du code} & Les modules, les trois écritures d'un coup, le noyau CUDA
-et la recherche. & Par la lecture du code source du dépôt.\\
-\textbf{IV. Résultats de l'étude} & Le débit sur GPU, les matchs contre Stockfish, la qualité
-des coups, le duel. & Par des mesures sur GPU et des parties jouées. Elles ont une incertitude.\\
-\textbf{V. Discussion} & Les leçons, les limites et sept hypothèses pour la suite. & Par
-l'interprétation des résultats. Les hypothèses ne sont pas encore mesurées.\\
-\bottomrule
-\end{tabular}
-\caption{Les cinq parties du rapport et le statut de ce qu'elles affirment.}
-\end{table}
+Les meilleurs moteurs actuels n'utilisent cette puissance qu'en partie. Stockfish explore l'arbre
+des coups sur processeur, une position après l'autre, et choisit avec soin celles qu'il visite.
+AlphaZero et Leela Chess Zero se servent du GPU pour évaluer les positions avec un réseau de
+neurones \cite{silver2018,lc0}. Dans les deux cas, la recherche elle-même reste séquentielle.
 
-\begin{note}
-Chaque calcul de la partie~II renvoie à la section ou à la proposition qu'il vérifie. Vous pouvez
-lire la théorie d'une traite, puis les calculs, ou passer de l'une aux autres section par section.
-Les termes \emph{perft}, \emph{Kiwipete}, \emph{YBW}, \emph{MVV/LVA} ou \emph{fail-soft} sont
-définis dans le glossaire, en annexe~B. Les notations sont rassemblées en annexe~A.
-\end{note}
+Un GPU exige un calcul identique pour toutes les données, sans test propre à chacune. Les règles
+des échecs semblent l'interdire. Chaque pièce se déplace à sa façon, le roque et la prise en
+passant ont leurs conditions, et un coup n'est légal que si le roi n'est pas en prise. Notre idée
+est de tout réécrire en algèbre linéaire, pour que ces différences deviennent des données et non
+des branchements.
 
-Vous pouvez tout reproduire. Les extraits de code s'exécutent tels quels depuis la racine du
-dépôt. Le script \code{gen\_figures.py}, placé à côté de ce fichier, produit les figures et les
-valeurs de la partie~II en appelant \code{src/matrix\_chess}.
-
-% =====================================================================================================
-\section{Introduction : pourquoi écrire les échecs en matrices}
-
-\subsection*{L'anatomie d'un moteur d'échecs}
-Un moteur fait trois choses. Il \emph{génère} les coups légaux d'une position. Il \emph{évalue}
-une position par un nombre, positif si elle favorise le camp au trait. Il \emph{cherche}, en
-explorant l'arbre des coups, celui qui mène à la meilleure évaluation.
-
-Stockfish fait tout cela sur processeur, une position après l'autre. Il visite quelques millions
-de positions par seconde et par cœur, mais il choisit avec soin celles qu'il visite. Une carte
-graphique fonctionne à l'opposé. Elle traite des millions de positions en même temps, à
-condition que le calcul soit le même pour toutes, sans boucle ni test propre à une position.
-
-\subsection*{Ce que nous avons voulu vérifier}
-Nous sommes partis de trois questions, dans cet ordre.
+Nous avons posé trois questions, dans cet ordre :
 \begin{itemize}
-\item \textbf{Peut-on écrire toutes les règles en matrices ?} C'est la condition pour que le
-calcul soit identique d'une position à l'autre. Les parties~I et~II y répondent.
-\item \textbf{Le GPU va-t-il alors plus vite que Stockfish ?} Nous comparons le nombre de
-positions comptées par seconde. Les parties~III et~IV y répondent.
-\item \textbf{Ce débit donne-t-il un moteur plus fort ?} Nous comparons les résultats en partie.
-La partie~IV y répond.
+\item Peut-on écrire toutes les règles des échecs en opérations matricielles ?
+\item Le GPU calcule-t-il alors plus vite que Stockfish ?
+\item Ce débit donne-t-il un moteur plus fort ?
 \end{itemize}
-La réponse est oui aux deux premières et non à la troisième. La partie~V explique pourquoi.
+La réponse est oui aux deux premières et non à la troisième. Ce rapport explique pourquoi, et ce
+qu'il faudrait pour que la réponse change.
 
-\subsection*{Le parcours du projet}
-Le projet a avancé en quatre étapes. Chacune a répondu à une question et en a soulevé une autre.
+Ce travail apporte cinq contributions :
+\begin{itemize}
+\item une écriture matricielle complète des règles, avec douze propositions démontrées, dont une
+forme réduite où chaque coup tient en six entiers ;
+\item une génération de coups légaux par lots sur GPU, en PyTorch puis dans un noyau CUDA, vérifiée
+contre une bibliothèque de référence ;
+\item un alpha-bêta exact par lots, que nous relions à une convergence d'intervalles proche de
+l'algorithme B* \cite{berliner} ;
+\item une analyse rétrograde qui trouve une suite de coups menant à une fin imposée, comme un mat
+étouffé ;
+\item une campagne de mesures : débit, matchs contre Stockfish, qualité coup par coup et duel
+apparié de 200 parties.
+\end{itemize}
 
-\begin{table}[H]
-\centering\small
-\begin{tabular}{>{\raggedright\arraybackslash}p{2.4cm}>{\raggedright\arraybackslash}p{5.1cm}>{\raggedright\arraybackslash}p{7.2cm}}
-\toprule
-Étape & Question & Réponse\\
-\midrule
-Phase 1, février & Un réseau qui imite les grands maîtres joue-t-il bien ? &
-Non. Il trouve le coup du maître une fois sur quatre, mais ne suit aucun plan. Son niveau se situe
-entre 840 et 950 Elo.\\
-Théorie, de février à juillet & Peut-on écrire toutes les règles en matrices ? &
-Oui. Les déplacements sont des décalages, les coups sont des matrices $T$, et l'inversion est
-affine. Comparé à \code{python-chess}, le moteur ne présente aucune divergence.\\
-Incrément 1, novembre & Le GPU va-t-il plus vite que Stockfish ? Peut-on écrire l'alpha-bêta en
-calcul matriciel ? &
-Le GPU compte 157 fois plus de positions par seconde. La force de jeu, elle, dépend de la
-profondeur atteinte. L'alpha-bêta par lots, exact, marque 7,5/14 contre Stockfish dans ses
-conditions de calibration.\\
-Incrément 2, novembre & Où nos coups perdent-ils de la valeur ? Le tri et la pendule rendent-ils
-le moteur plus fort ? &
-Les parties se perdent entre les coups 11 et 20. Le moteur de l'incrément 2 gagne $+127$ Elo
-contre celui de l'incrément 1, sur 200 parties.\\
-\bottomrule
-\end{tabular}
-\caption{Les quatre étapes du projet. Chaque étude a son dossier daté dans \code{docs/etudes/}.}
-\end{table}
+Ce travail fait suite à une première expérience du projet. Un réseau de neurones entraîné à imiter
+des grands maîtres retrouvait leur coup une fois sur quatre, mais ne dépassait pas 950 Elo
+environ. Il lui manquait une recherche. Le moteur matriciel est né de ce constat.
+
+La partie~\ref{sec:etat} présente l'état de l'art. La partie~\ref{sec:approche} décrit notre
+approche, de l'échiquier au GPU. La partie~\ref{sec:protocole} détaille le protocole et la
+partie~\ref{sec:resultats} les résultats. La partie~\ref{sec:discussion} les discute, et la
+partie~\ref{sec:perspectives} propose des pistes. Les preuves, les exemples calculés et le code
+sont en annexe.
 
 % =====================================================================================================
-\clearpage
-\part{Théorie : écrire les échecs en matrices}
+\section{État de l'art}\label{sec:etat}
 
-Cette partie ne contient que des définitions, des formules, des propositions et des schémas.
-Aucune mesure n'y intervient. Elle avance par complexité croissante, de la case à la pièce, de la
-pièce au coup, du coup à la partie, de la partie au lot de positions, puis à la recherche du
-meilleur coup. Les douze propositions sont numérotées. La partie~II vérifie chacune d'elles sur
-un exemple, et la partie~III dit où le code les applique.
+Notre travail croise quatre domaines : la recherche dans les arbres de jeu, la programmation des
+échecs, le calcul sur GPU et l'algèbre $(\max, +)$. Cette partie les présente dans cet ordre, puis
+situe notre contribution.
 
-\section{La position et les déplacements}
+\subsection{Chercher dans l'arbre des coups}
+Le minimax attribue à chaque position la meilleure valeur que le joueur au trait peut garantir. Sa
+variante alpha-bêta évite de lire les branches qui ne peuvent plus changer le résultat. Knuth et
+Moore en ont donné l'analyse de référence en 1975 \cite{knuth}. Dans le meilleur ordre des coups,
+avec $b$ coups par position et une profondeur $d$, l'alpha-bêta ne lit que
+$b^{\lceil d/2\rceil} + b^{\lfloor d/2\rfloor} - 1$ feuilles, au lieu de $b^d$.
 
-\subsection{Une position est une matrice}\label{th:position}
-Nous numérotons les six sortes de pièces : pion $1$, cavalier $2$, fou $3$, tour $4$, dame $5$,
-roi $6$. Une pièce blanche garde son nombre, une pièce noire prend le signe moins, et une case vide
-vaut $0$. Le plateau devient une matrice $B\in\mathbb{Z}^{8\times8}$. La ligne $i=0$ est la
-rangée~8, en haut, du côté des noirs. La colonne $j=0$ est la colonne~a.
+Ce gain dépend entièrement de l'ordre des coups, d'où une série d'améliorations devenues
+classiques. L'heuristique de l'historique favorise les coups qui ont déjà provoqué des coupures
+\cite{schaeffer}. Les tables de transposition mémorisent les positions déjà cherchées, grâce au
+hachage de Zobrist \cite{zobrist}. Selon Schaeffer, ces deux techniques réunies obtiennent
+l'essentiel des réductions possibles jusqu'à la profondeur~8.
 
-Pour multiplier par une matrice, nous rangeons ensuite les 64 cases dans un vecteur
-$b\in\mathbb{Z}^{64}$, ligne après ligne. La case $(i,j)$ reçoit l'indice $8i+j$. Ainsi a8 vaut~0,
-h8 vaut~7, a1 vaut~56 et h1 vaut~63.
+D'autres algorithmes parcourent l'arbre dans un ordre différent. SSS* et MTD(f) cherchent d'abord
+les lignes les plus prometteuses, et Plaat et ses coauteurs ont montré qu'ils s'écrivent comme des
+suites d'alpha-bêta à fenêtre nulle \cite{plaat}. B*, proposé par Berliner en 1979, garde pour
+chaque nœud un intervalle de valeurs plutôt qu'une valeur unique \cite{berliner}. Il s'arrête dès
+qu'un coup est prouvé meilleur que tous les autres. Notre lecture de l'alpha-bêta reprend cette
+idée.
+
+\subsection{Évaluer une position}
+À la profondeur maximale, le moteur doit noter la position. Les programmes classiques additionnent
+la valeur du matériel et des bonus de case lus dans des tables. Nous utilisons ainsi la « fonction
+d'évaluation simplifiée » de Michniewski \cite{michniewski}. La recherche de quiescence prolonge
+ensuite l'exploration sur les seules prises, pour ne pas noter une position au milieu d'un
+échange.
+
+Depuis 2018, les réseaux de neurones dominent. NNUE, conçu par Nasu pour le shogi, est un petit
+réseau mis à jour de façon incrémentale sur processeur \cite{nasu}. Stockfish l'a adopté en 2020,
+pour un gain d'au moins 80 Elo selon les tests de son équipe \cite{sfnnue}. AlphaZero associe au
+contraire une recherche Monte-Carlo à un grand réseau évalué sur accélérateur \cite{silver2018}.
+Leela Chess Zero en est la reprise libre, qui évalue ses positions sur GPU \cite{lc0}.
+
+\subsection{Représenter la position et les coups}
+Les bitboards représentent un ensemble de cases par un entier de 64 bits, un bit par case. Décrits
+dès les années 1970, notamment pour le programme CHESS~4.5 de Slate et Atkin \cite{slate}, ils
+transforment les déplacements en décalages de bits et les règles en opérations logiques. Notre
+écriture matricielle en est la version algébrique, et notre noyau CUDA les utilise directement.
+
+AlphaZero code un coup par l'un de 73 plans posés sur la case de départ : 56 plans de déplacements
+« de dame », 8 sauts de cavalier et 9 sous-promotions \cite{silver2017}. Nous utilisons un
+découpage très proche, en 70 plans, pour générer les coups par lots. Chez AlphaZero, ces plans
+codent la sortie du réseau. Chez nous, ils sont calculés par décalages à partir du plateau.
+
+\subsection{Paralléliser l'alpha-bêta}
+L'alpha-bêta est séquentiel par nature. Une coupure dépend des valeurs déjà trouvées, si bien que
+chercher plusieurs branches en parallèle fait souvent du travail inutile. Marsland et Campbell ont
+étudié ce problème dès 1982 \cite{marsland}. Feldmann et ses coauteurs ont proposé la règle
+« Young Brothers Wait », où l'on cherche le fils aîné seul avant ses frères \cite{feldmann}. Hyatt a
+ensuite décrit le découpage dynamique de l'arbre, mis en œuvre dans Cray Blitz \cite{hyatt}.
+
+Deep Blue a montré une autre voie, celle du matériel dédié. Ses puces spécialisées généraient les
+coups et évaluaient les positions, sous le contrôle d'une recherche parallèle \cite{deepblue}. Le
+GPU offre un matériel parallèle grand public, avec une contrainte forte. Des milliers de fils
+d'exécution doivent y suivre les mêmes instructions.
+
+\subsection{Le GPU au service des jeux}
+Plusieurs travaux ont porté l'alpha-bêta sur GPU, surtout pour le reversi. Rocki et Suda l'ont
+implanté en CUDA dès 2009 \cite{rocki2010}. Strnad et Guid ont constaté que les petits plateaux
+n'offrent pas assez de parallélisme, mais que les grands donnent de nettes accélérations
+\cite{strnad}. Pour le go, Johnson et ses coauteurs ont porté sur GPU une recherche « PV-Split »,
+avec une accélération maximale d'environ 72 à la profondeur~6 \cite{johnson}.
+
+La recherche Monte-Carlo s'y prête mieux, car ses simulations sont indépendantes. Rocki et Suda ont
+montré qu'un GPU y équivaut à 100 à 200 fils de processeur \cite{rocki2011}. Plus récemment, Pgx
+fournit des simulateurs de jeux vectorisés en JAX, échecs compris. Ils jouent des milliers de
+parties en parallèle pour l'apprentissage par renforcement \cite{pgx}.
+
+Pour les échecs, deux projets libres font référence. Zeta, de Srdja Matovic, est un moteur écrit en
+OpenCL dont toute la recherche tourne sur GPU \cite{zeta}. perft\_gpu, d'Ankan Banerjee, compte les
+positions sur GPU à environ $2\times10^{10}$ par seconde selon son auteur, sur une carte de 2013
+\cite{perftgpu}. Ni l'un ni l'autre n'a fait l'objet d'une publication évaluée par des pairs.
+
+L'analyse rétrograde a aussi profité du GPU. Edelkamp, Sulewski et Yücel ont résolu le jeu du
+moulin sur GPU, en calculant la valeur de chaque position accessible \cite{edelkamp}.
+
+\subsection{L'algèbre (max, +) et la marche arrière}
+Remplacer l'addition par le maximum et la multiplication par l'addition donne le semi-anneau
+$(\max, +)$. Cuninghame-Green en a fait une algèbre linéaire complète en 1979 \cite{cuninghame}.
+Baccelli et ses coauteurs l'ont appliquée aux systèmes à événements discrets \cite{baccelli}. Un
+niveau de minimax est un produit matrice-vecteur dans cette algèbre. Nous nous en servons pour
+décrire la recherche par lots.
+
+L'analyse rétrograde part des positions finales et remonte le temps. Thompson l'a appliquée en
+1986 aux finales à cinq pièces \cite{thompson}. Les tables de Lomonosov couvrent depuis 2012 les
+positions à sept pièces \cite{lomonosov}. Les tables Syzygy, achevées en 2018, en donnent une
+version libre de 18,4~To \cite{syzygy}. Notre moteur inverse les coups un par un, ce qui permet de
+chercher un chemin vers une fin imposée.
+
+\subsection{Mesurer la force d'un moteur}
+L'échelle Elo mesure la force relative de deux joueurs \cite{elo}. Un écart de 100 points
+correspond à environ 64~\% des points pour le plus fort. Stockfish propose un mode bridé, réglé par
+l'option \code{UCI\_Elo} de 1320 à 3190. Depuis 2023, ces niveaux sont calibrés sur la liste CCRL
+Blitz, à 100 points près, à la cadence de 120~s plus 1~s par coup \cite{sfelo}.
+
+Pour comparer deux versions d'un moteur, l'équipe de Stockfish joue chaque ouverture deux fois en
+inversant les couleurs, et arrête le test par une méthode séquentielle \cite{fishtest}. Pour juger
+un coup isolé, Lichess convertit l'évaluation de Stockfish en pourcentage de gain, puis en
+précision \cite{lichess}. Nous reprenons ces deux méthodes.
+
+\subsection{Ce que nous ajoutons}
+Les travaux existants utilisent le GPU de trois façons : pour compter des positions, pour évaluer
+avec un réseau, ou pour simuler des parties. Zeta y fait tourner un alpha-bêta parallèle classique,
+par groupes de fils d'exécution. Nous n'avons pas trouvé de travail qui écrive les règles des
+échecs comme une algèbre de matrices, puis en tire un alpha-bêta exact traité par lots de millions
+de positions. C'est l'objet de ce rapport.
+
+% =====================================================================================================
+\section{Notre approche : des règles aux matrices}\label{sec:approche}
+
+Cette partie décrit le moteur, de la position à la recherche. Chaque idée part d'un exemple sur
+l'échiquier, puis passe à l'écriture formelle. Les propositions sont démontrées en
+annexe~\ref{an:preuves}. L'annexe~\ref{an:exemples} donne leurs exemples calculés par le moteur.
+
+\subsection{Vue d'ensemble}
+Le moteur traite des lots de positions. À chaque niveau de l'arbre, il calcule les coups de toutes
+les positions du lot en une passe, les applique et ne garde que les coups légaux. Il recommence
+ensuite avec les positions obtenues. La recherche remonte enfin les valeurs des feuilles vers la
+racine. La figure~\ref{fig:vue} résume ce circuit.
+
+\begin{figure}[H]
+\centering\includegraphics[width=\textwidth]{figs/vue_ensemble.pdf}
+\caption{Le circuit du moteur. Chaque étape traite un lot entier de positions. Les quatre étapes
+centrales sont fusionnées dans un noyau CUDA. La recherche alpha-bêta décide quelles positions
+entrent dans le lot suivant.}\label{fig:vue}
+\end{figure}
+
+\subsection{Une position est une matrice}
+Nous numérotons les pièces de 1 à 6 : pion, cavalier, fou, tour, dame et roi. Une pièce blanche
+garde son numéro, une pièce noire prend le signe moins, une case vide vaut 0. Le plateau devient
+une matrice $B$ de taille $8\times8$, dont la ligne 0 est la rangée~8. Lues ligne après ligne, ses
+cases forment un vecteur $b$ de 64 entiers, où la case $(i, j)$ reçoit l'indice $8i + j$.
 
 \begin{figure}[H]
 \centering\includegraphics[width=\textwidth]{figs/plateau.pdf}
 \caption{La position de départ, sa matrice $B$ et l'indice de chaque case. Les cases bleues sont
-positives (pièces blanches), les cases orange sont négatives (pièces noires).}
+positives (pièces blanches), les orange négatives (pièces noires).}\label{fig:plateau}
 \end{figure}
 
-Trois masques reviennent dans toutes les formules. Pour le camp au trait, de couleur
-$\varepsilon = \pm1$, nous notons $\text{vide} = [B = 0]$, $\text{ami} = [\varepsilon B > 0]$ et
-$\text{adverse} = [\varepsilon B < 0]$. Le crochet $[\,\cdot\,]$ vaut 1 sur les cases où la
-condition est vraie et 0 ailleurs.
+Le trait, les droits de roque et la case de prise en passant sont rangés à part. Pour le camp au
+trait, de couleur $\varepsilon = \pm 1$, trois masques reviennent dans toutes les formules :
+$\text{vide} = [B = 0]$, $\text{ami} = [\varepsilon B > 0]$ et $\text{adverse} =
+[\varepsilon B < 0]$. Le crochet vaut 1 là où la condition est vraie, et 0 ailleurs.
 
-\subsection{Le décalage, opération de base}\label{th:decalage}
-Placez un 1 sur la case d4 et des 0 partout ailleurs. Vous obtenez une matrice $P$ qui marque une
-pièce. Décaler $P$ d'une ligne vers le haut marque d5. La décaler de deux lignes vers le haut et
-d'une colonne vers la droite marque e6, soit un saut de cavalier. Nous notons
-$\shift(P, d_r, d_c)$ ce décalage, où des zéros entrent par le bord.
+\subsection{Un déplacement est un décalage}
+Posons un 1 en d4 sur une matrice nulle. Décaler cette matrice d'une ligne vers le haut marque d5.
+La décaler de deux lignes vers le haut et d'une colonne vers la droite marque e6, soit un saut de
+cavalier. Nous notons $\shift(M, d_r, d_c)$ ce décalage, où des zéros entrent par le bord. Il agit
+sur toutes les pièces à la fois, et sur tout un lot de plateaux (figure~\ref{fig:decalage}).
 
 \begin{figure}[H]
 \centering\includegraphics[width=\textwidth]{figs/decalage.pdf}
 \caption{Le décalage déplace tous les 1 en même temps. À droite, un seul décalage fait avancer les
-huit pions blancs.}
+huit pions blancs.}\label{fig:decalage}
 \end{figure}
 
-\begin{proposition}[Le décalage est un produit de matrices]\label{prop:decalage}
-Soit $S_d$ la matrice $8\times8$ dont le coefficient $(i, k)$ vaut 1 si $k = i - d$ et 0 sinon.
-Pour toute matrice $M$ de taille $8\times8$,
-\[ \shift(M, d_r, d_c) = S_{d_r}\, M\, S_{d_c}^{\top}, \]
-c'est-à-dire, coefficient par coefficient,
-\[ \shift(M, d_r, d_c)_{ij} = \begin{cases} M_{i-d_r,\,j-d_c} & \text{si cette case existe,}\\ 0 &
-\text{sinon.}\end{cases} \]
+\begin{proposition}[Le décalage est un produit]\label{prop:decalage}
+Soit $S_d$ la matrice $8\times8$ qui porte des 1 sur sa $d$-ième sous-diagonale. Pour toute
+matrice $M$, on a $\shift(M, d_r, d_c) = S_{d_r}\, M\, S_{d_c}^{\top}$. Ce qui sort du plateau
+disparaît, sans aucun test.
 \end{proposition}
-\begin{proof}
-Par définition du produit, $(S_{d_r} M)_{ij} = \sum_k (S_{d_r})_{ik} M_{kj}$. Le seul terme non
-nul est celui où $k = i - d_r$, et il n'existe que si $0 \le i - d_r \le 7$. Donc
-$(S_{d_r} M)_{ij} = M_{i-d_r,\,j}$, ou 0 si la ligne sort du plateau. Le même calcul à droite
-avec $S_{d_c}^{\top}$ décale les colonnes.
-\end{proof}
 
-Le reste du moteur repose sur deux conséquences.
-\begin{itemize}
-\item \textbf{Les bords ne demandent aucun test.} Ce qui sort du plateau sort de la matrice et
-disparaît.
-\item \textbf{Un décalage agit sur toutes les pièces en même temps.} Il agit de la même façon sur
-des millions de plateaux, ce que le GPU exploitera.
-\end{itemize}
-
-\subsection{Le roi et le cavalier : des pièces à pas fixe}\label{th:roi}
-Le roi avance d'une case dans l'une des huit directions. Le cavalier fait l'un de huit sauts.
-Dans les deux cas, la pièce dispose d'un ensemble fixe $D$ de pas $(d_r, d_c)$, quelle que soit
-la position.
-\[ D_{\text{roi}} = \{-1, 0, 1\}^2 \setminus \{(0,0)\},\qquad
-D_{\text{cavalier}} = \{(\pm1, \pm2), (\pm2, \pm1)\}. \]
+Le roi et le cavalier se déplacent d'un pas pris dans un ensemble fixe $D$. Ce sont les huit
+voisins pour le roi et les huit sauts pour le cavalier.
 
 \begin{proposition}[Pièces à pas fixe]\label{prop:pas}
-Soit $P$ le masque d'une pièce à pas fixe, d'ensemble de pas $D$. Ses destinations
-pseudo-légales forment le masque
-\[ M = \Bigl(\bigvee_{d \in D} \shift(P, d)\Bigr) \wedge \neg\,\mathrm{ami}. \]
-La somme $\sum_{d\in D}\shift(P, d)$ est la convolution de $P$ par le noyau $K_D$, qui vaut 1
-aux positions des pas et 0 ailleurs.
+Le masque des destinations d'une pièce à pas fixe, posée sur le masque $P$, est
+\[ M = \Bigl(\bigvee_{d \in D} \shift(P, d)\Bigr) \wedge \neg\,\text{ami}. \]
+La somme des décalages est une convolution de $P$, par un noyau $3\times3$ pour le roi et
+$5\times5$ pour le cavalier.
 \end{proposition}
-\begin{proof}
-D'après la proposition~\ref{prop:decalage}, $\shift(P, d)$ marque la case d'arrivée du pas $d$ si
-elle existe, et rien sinon. L'union sur $D$ marque donc toutes les cases d'arrivée possibles. La
-pièce peut s'y poser si la case est vide ou occupée par une pièce adverse, ce qu'exprime
-$\neg\,\mathrm{ami}$. Enfin, la somme de copies décalées d'une matrice est par définition sa
-convolution par le noyau des décalages.
-\end{proof}
 
-\begin{figure}[H]
-\centering\includegraphics[width=\textwidth]{figs/roi_cavalier.pdf}
-\caption{En haut, le roi. Au centre, il atteint 8 cases. Dans le coin, les décalages qui sortent du
-plateau s'annulent et il en reste 3. Appliqués à un plateau rempli de 1, les huit décalages
-comptent les cases atteignables depuis chaque case. En répétant la dilatation, on obtient la
-distance du roi, c'est-à-dire la distance de Chebyshev $\max(|\Delta i|,|\Delta j|)$. En bas, le
-cavalier et son noyau $5\times5$.}
-\end{figure}
-
-\subsection{Le fou, la tour et la dame : des pièces glissantes}\label{th:glisseur}
-La tour, le fou et la dame avancent dans une direction jusqu'à la première pièce rencontrée. Un
-seul décalage ne suffit pas. Nous propageons un front, pas à pas :
+Le fou, la tour et la dame glissent jusqu'à la première pièce rencontrée, et un seul décalage ne
+suffit plus. Nous propageons un front pas à pas, en l'arrêtant sur les cases occupées :
 \[ \text{front}_1 = \shift(P, d),\qquad \text{front}_{k+1} = \shift(\text{front}_k \wedge
 \text{vide},\ d),\qquad A_d = \bigvee_{k=1}^{7}\text{front}_k. \]
 
 \begin{proposition}[Propagation d'un rayon]\label{prop:rayon}
-Soit une pièce en $s$ et une direction $d$. Le masque $\text{front}_k$ marque la case $s + kd$ si
-et seulement si cette case existe et si les cases $s + d, \dots, s + (k-1)d$ sont vides. Le masque
-$A_d$ contient donc les cases du rayon jusqu'à la première case occupée, celle-ci comprise.
+Le masque $\text{front}_k$ marque la case $s + kd$ si et seulement si elle existe et que les cases
+$s + d, \dots, s + (k-1)d$ sont vides. Les destinations d'une pièce glissante sont donc
+$M = \bigl(\bigvee_{d\in D} A_d\bigr) \wedge \neg\,\text{ami}$, avec 4 diagonales pour le fou, 4
+directions pour la tour et 8 pour la dame.
 \end{proposition}
-\begin{proof}
-Par récurrence sur $k$. Pour $k = 1$, $\text{front}_1 = \shift(P, d)$ marque $s + d$ si elle
-existe, sans autre condition. Supposons la propriété vraie au rang $k$. Le masque
-$\text{front}_k \wedge \text{vide}$ garde $s + kd$ seulement si cette case est vide, et le
-décalage la porte en $s + (k+1)d$. Donc $\text{front}_{k+1}$ marque $s + (k+1)d$ si et seulement
-si les cases $s + d, \dots, s + kd$ sont vides. Le plateau a 8 cases de large, donc 7 pas
-suffisent.
-\end{proof}
-
-Les destinations pseudo-légales d'une pièce glissante sont alors
-\[ M = \Bigl(\bigvee_{d\in D} A_d\Bigr) \wedge (\text{vide} \vee \text{adverse}), \]
-où $D$ contient les 4 diagonales pour le fou, les 4 directions orthogonales pour la tour, et les 8
-pour la dame.
 
 \begin{figure}[H]
 \centering\includegraphics[width=\textwidth]{figs/glisseur.pdf}
-\caption{Tour en d4. À gauche, le numéro de l'étape où le front atteint chaque case. Vers le haut,
-le front s'arrête sur le cavalier noir d7, vers la gauche sur le pion blanc b4, vers la droite sur
-le pion noir g4. Au milieu, le masque avant filtrage contient encore b4. À droite, le filtrage
-retire b4, qui porte une pièce amie, et garde d7 et g4, qui sont des prises.}
+\caption{La tour d4. À gauche, l'étape à laquelle le front atteint chaque case. Au milieu, les
+rayons avant filtrage, arrêtés par le cavalier d7, le pion b4 et le pion g4. À droite, le pion
+blanc b4 est retiré. Les deux pièces noires restent des prises, marquées d'un
+anneau.}\label{fig:glisseur}
 \end{figure}
 
-\subsection{Le pion}\label{th:pion}
-Le pion est la seule pièce qui ne prend pas comme elle avance, et la seule dont le sens dépend de
-la couleur. Notons $a = -\varepsilon$ le sens d'avance, soit $-1$ pour les blancs, qui montent
-vers la ligne 0. Ses quatre sortes de coups restent des décalages assortis de conditions.
-\begin{align*}
-\text{avance simple} &: M_1 = \shift(P, a, 0) \wedge \text{vide},\\
-\text{avance double} &: M_2 = \shift(M_1, a, 0) \wedge \text{vide},\quad\text{si le pion est sur sa
-rangée de départ,}\\
-\text{prises} &: M_\times = \bigl(\shift(P, a, -1) \vee \shift(P, a, +1)\bigr) \wedge
-(\text{adverse} \vee [\text{case de prise en passant}]).
-\end{align*}
-L'avance double réutilise $M_1$, ce qui garantit que la case intermédiaire est vide. Un pion qui
-atteint la dernière rangée se transforme, ce que la section~\ref{th:speciaux} écrit par un
-coefficient.
+Le pion est la seule pièce qui ne prend pas comme elle avance. Ses coups restent des décalages
+sous conditions. Pour les blancs, l'avance simple est $\shift(P, -1, 0) \wedge \text{vide}$.
+L'avance double part de la rangée de départ et exige deux cases vides. Les prises sont les deux
+décalages diagonaux, limités aux pièces adverses et à la case de prise en passant.
 
-\subsection{Les six pièces en un tableau}\label{th:catalogue}
+\subsection{Les six pièces et la légalité}
+Les masques précédents donnent les coups \emph{pseudo-légaux}. Un coup est \emph{légal} si, une
+fois joué, il ne laisse pas son roi en échec. Cette seule condition couvre le roi qui irait sur une
+case attaquée, la pièce clouée qui quitterait sa ligne et le camp en échec qui ne le parerait pas.
+Le roque demande en plus que le roi ne traverse aucune case attaquée.
+
+L'échec se teste lui aussi en matrices. Le masque des cases attaquées par les blancs,
+$\mathrm{att}$, est l'union des masques de leurs pièces. Le roi noir est en échec si ce masque
+contient sa case, ce qu'exprime un produit élément par élément :
+\[ \text{échec} \iff \sum_{i,j} \bigl(\mathrm{att} \odot [B = -6]\bigr)_{ij} > 0. \]
+Sur le coup du berger (figure~\ref{fig:echec}), \input{gen/echec}\unskip.
+
+\begin{figure}[H]
+\centering\includegraphics[width=\textwidth]{figs/echec.pdf}
+\caption{Le test d'échec après 1.e4 e5 2.Fc4 Cc6 3.Dh5 Cf6 4.Dxf7. Le produit des cases attaquées
+par la case du roi ne contient qu'un 1, en e8.}\label{fig:echec}
+\end{figure}
+
+La figure~\ref{fig:pieces} montre les coups légaux des six pièces dans six positions simples. Le
+tableau~\ref{tab:pieces} résume, pour chacune, le nombre de coups, la matrice d'un coup et sa forme
+réduite. Ces deux objets sont définis à la section suivante.
+
+\begin{figure}[H]
+\centering\includegraphics[width=.92\textwidth]{figs/pieces.pdf}
+\caption{Les coups légaux des six pièces, calculés par le moteur. Un point marque une case vide,
+un anneau une prise. Pour le roi, les trois cases rouges sont attaquées par la tour noire. Ces
+coups sont pseudo-légaux, mais pas légaux.}\label{fig:pieces}
+\end{figure}
+
 \begin{table}[H]
-\centering\small
-\begin{tabular}{>{\raggedright\arraybackslash}p{1.5cm}c>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}p{5.2cm}>{\raggedright\arraybackslash}p{2.6cm}}
-\toprule
-Pièce & Code & Déplacement & Masque des destinations & Proposition\\
-\midrule
-Pion & 1 & 1 pas, 2 depuis la rangée de départ, prise en diagonale &
-$M_1 \vee M_2 \vee M_\times$ & section~\ref{th:pion}\\
-Cavalier & 2 & 8 sauts & $\bigvee_{d\in D_{\text{cavalier}}}\shift(P,d) \wedge \neg\,\mathrm{ami}$ &
-proposition~\ref{prop:pas}\\
-Fou & 3 & 4 diagonales, glissant & $\bigvee_{d\ \text{diag.}} A_d \wedge \neg\,\mathrm{ami}$ &
-proposition~\ref{prop:rayon}\\
-Tour & 4 & 4 directions orthogonales, glissante & $\bigvee_{d\ \text{orth.}} A_d \wedge
-\neg\,\mathrm{ami}$ & proposition~\ref{prop:rayon}\\
-Dame & 5 & 8 directions, glissante & $\bigvee_{d} A_d \wedge \neg\,\mathrm{ami}$ &
-proposition~\ref{prop:rayon}\\
-Roi & 6 & 8 directions, 1 pas, et le roque & $\bigvee_{d\in D_{\text{roi}}}\shift(P,d) \wedge
-\neg\,\mathrm{ami}$ & proposition~\ref{prop:pas}\\
-\bottomrule
-\end{tabular}
-\caption{Les coups pseudo-légaux des six pièces. Le calcul~\ref{ca:pieces} donne un exemple chiffré
-par pièce.}
+\centering\footnotesize\input{gen/tab_pieces}\unskip
+\caption{Pour chaque pièce, un coup tiré de la figure~\ref{fig:pieces}, puis les quatre cas
+particuliers. La matrice suit les propositions~\ref{prop:coup} et~\ref{prop:speciaux}, la ligne
+réduite la proposition~\ref{prop:reduit}, et le plan la section~\ref{sec:plans}. Les cases sont
+numérotées de 0 (a8) à 63 (h1).}\label{tab:pieces}
 \end{table}
 
-\subsection{L'échec et la légalité}\label{th:echec}
-Les masques précédents donnent les coups \emph{pseudo-légaux}. Ils respectent le déplacement des
-pièces, mais peuvent laisser le roi en prise. Le masque des cases attaquées par un camp,
-$\mathrm{att}$, est l'union des masques de toutes ses pièces, où le pion ne compte que par ses
-deux diagonales. Le roi noir est en échec si le masque des blancs contient sa case :
-\[ \text{échec} \iff \sum_{i,j} \bigl(\mathrm{att}_{\text{blancs}} \odot [B = -6]\bigr)_{ij} > 0. \]
-Un coup pseudo-légal est \emph{légal} si, après le coup, le roi du camp qui vient de jouer n'est
-pas en échec. Cette seule condition couvre les trois cas des règles : le roi ne va pas sur une
-case attaquée, une pièce clouée ne quitte pas sa ligne de clouage, et un camp en échec doit le
-parer. Le roque exige en plus que le roi et la tour n'aient jamais bougé, que les cases entre eux
-soient vides, et que le roi ne soit pas en échec et ne traverse aucune case attaquée.
-
-La fin de partie se lit sur les mêmes objets. Il y a \emph{mat} si le camp au trait est en échec
-et n'a aucun coup légal, et \emph{pat} s'il n'est pas en échec et n'a aucun coup légal. La partie
-est nulle aussi quand le matériel ne permet plus de mater, après 100 demi-coups sans prise ni
-coup de pion, ou quand la même position revient trois fois.
-
-\begin{note}
-\textbf{À retenir.} Une position est un vecteur de 64 entiers. Les coups des six pièces s'écrivent
-avec des décalages et des opérations logiques case par case, sans boucle sur les pièces ni test de
-bord. La légalité se ramène à une seule question, posée après le coup : le roi est-il attaqué ?
-\end{note}
-
-\section{Les coups}
-
-\subsection{Un coup est une matrice}\label{th:coup}
-Jouer e2-e4, c'est vider e2 et poser en e4 ce qui se trouvait en e2. Soit $f$ la case de départ,
-$t$ la case d'arrivée, et $E_{ab}$ la matrice $64\times64$ qui contient un seul 1, en ligne $a$
-et colonne $b$. Soit enfin $e_s$ le vecteur qui vaut 1 en $s$ et 0 ailleurs.
+\subsection{Un coup est une matrice}
+Jouer e2-e4, c'est vider e2 et poser en e4 ce qui s'y trouvait. Notons $f$ la case de départ, $t$
+la case d'arrivée, et $E_{ab}$ la matrice $64\times64$ qui n'a qu'un 1, en ligne $a$ et colonne $b$.
+Nous définissons
+\[ T^{(k)}_{f\to t} = I - E_{ff} - E_{tt} + k\,E_{tf}, \]
+où $k$ vaut 1 sauf pour une promotion. Jouer le coup revient à calculer $b' = T\,b$.
 
 \begin{proposition}[Matrice d'un coup]\label{prop:coup}
-Soit $f \ne t$ et $T = I - E_{ff} - E_{tt} + k\,E_{tf}$, avec $k \ne 0$. Alors :
+Soit $T$ la matrice d'un coup de $f$ vers $t \ne f$, de coefficient $k \ne 0$.
 \begin{enumerate}
-\item $(Tb)_t = k\,b_f$, $(Tb)_f = 0$, et $(Tb)_s = b_s$ pour toute autre case $s$ ;
-\item $T$ est de rang 63, et son noyau est la droite engendrée par $e_t$ ;
-\item la matrice $R = I - E_{ff} - E_{tt} + \tfrac1k E_{ft}$ vérifie $R\,T\,b = b$ dès que
+\item $(Tb)_t = k\,b_f$, $(Tb)_f = 0$, et les autres coordonnées de $b$ sont inchangées.
+\item $T$ est de rang 63, et son noyau est la droite engendrée par $e_t$.
+\item La matrice $R = I - E_{ff} - E_{tt} + \tfrac1k E_{ft}$ vérifie $R\,T\,b = b$ dès que
 $b_t = 0$.
 \end{enumerate}
 \end{proposition}
-\begin{proof}
-(1) La ligne $t$ de $T$ ne contient que $k$, en colonne $f$. La ligne $f$ est nulle. Les autres
-lignes sont celles de l'identité. (2) On a $T e_t = e_t - e_t = 0$, donc $e_t$ est dans le noyau.
-Les images des 63 autres vecteurs de base sont $k\,e_t$ pour $e_f$ et $e_s$ pour les autres. Elles
-sont indépendantes, donc le rang vaut 63. (3) $R$ recopie $\tfrac1k (Tb)_t = b_f$ en $f$ et met 0
-en $t$. On retrouve $b$ si et seulement si $b_t$ valait 0.
-\end{proof}
+
+Deux conséquences se lisent directement. D'abord, la matrice ne connaît pas la pièce. Un pion, un
+fou ou une dame qui vont de $f$ à $t$ ont la même matrice. La pièce décide seulement quels couples
+$(f, t)$ sont permis. Ensuite, le noyau de $T$ est la case d'arrivée. Une prise efface la pièce
+prise, et $T$ ne contient plus de quoi la retrouver.
 
 \begin{figure}[H]
 \centering\includegraphics[width=\textwidth]{figs/coup_pion.pdf}
-\caption{e2-e4. De gauche à droite : le plateau et les destinations du pion, le masque $M$ de la
-section~\ref{th:pion}, le plateau après le coup, et la matrice $T$. Elle est presque l'identité
-(diagonale grise). Sa diagonale s'annule en e2 et en e4 (rouge), et un seul coefficient se trouve
-hors de la diagonale (bleu), en ligne e4 et colonne e2.}
+\caption{Le coup e2-e4. La matrice $T$ est presque l'identité (diagonale grise). Sa diagonale
+s'annule en e2 et en e4 (rouge), et un seul coefficient sort de la diagonale (bleu), en ligne e4
+et colonne e2.}\label{fig:coup}
 \end{figure}
 
-Le point (2) a une lecture directe. Le noyau de $T$ est la case d'arrivée. Tout ce qui s'y
-trouvait avant le coup est envoyé sur zéro. Si la case était vide, rien n'est perdu. Si elle
-portait une pièce, c'est une prise, et $T$ ne contient plus de quoi la retrouver.
+Les coups spéciaux se ramènent au coup simple. Notons $D_c = I - E_{cc}$ la matrice qui vide la
+case $c$, et $T_{f\to t}$ la matrice d'un coup sans promotion, où $k = 1$.
 
-\subsection{La prise et les coups spéciaux}\label{th:speciaux}
-\textbf{La prise.} Une prise a la même matrice qu'un coup simple, avec $k = 1$. Seul $b$ diffère,
-car $b_t \ne 0$.
-
-\textbf{La promotion.} Le coefficient $k$ vaut 5 pour une dame, 4 pour une tour, 3 pour un fou et
-2 pour un cavalier. Le pion blanc vaut $+1$, donc la case d'arrivée reçoit $k\cdot(+1) = +k$. Un
-pion noir donne $-k$. Le même coefficient sert aux deux camps, et le retour divise par $k$.
-
-\textbf{La prise en passant.} Le pion pris se trouve à côté de la case d'arrivée, sur la case $c$.
-Nous ajoutons $-E_{cc}$ pour la vider :
-\[ T = I - E_{ff} - E_{tt} - E_{cc} + E_{tf}. \]
-Deux lignes sont nulles, et le rang tombe à 62.
-
-\textbf{Le roque.} Nous superposons deux coups simples, celui du roi de $f$ vers $t$ et celui de
-la tour de $f'$ vers $t'$, dans la même matrice :
-\[ T = I - E_{ff} - E_{tt} + E_{tf} - E_{f'f'} - E_{t't'} + E_{t'f'}. \]
-Le rang vaut aussi 62.
-
-\subsection{La forme réduite : six entiers par coup}\label{th:reduit}
-La matrice $T$ a 4\,096 coefficients, dont 62 à 64 seulement diffèrent de zéro, et presque tous
-recopient l'identité. Nous n'avons pas besoin de la construire.
-
-\begin{proposition}[Forme réduite d'un coup]\label{prop:reduit}
-Ajoutons au vecteur $b$ une 65\textsuperscript{e} coordonnée, la \emph{sentinelle}, d'indice 64
-et de valeur 0. Décrivons un coup par la ligne $(f, t, k, c, f', t')$, où $k = 1$ sans promotion,
-et où $c$, $f'$ et $t'$ valent 64 quand le coup n'est ni une prise en passant ni un roque. Alors
-$b' = T\,b$ s'obtient par cinq écritures, toutes lues sur l'ancien vecteur $b$ :
-\[ b'_t = k\,b_f,\qquad b'_f = 0,\qquad b'_c = 0,\qquad b'_{t'} = b_{f'},\qquad b'_{f'} = 0. \]
-La sentinelle reste nulle après le coup.
+\begin{proposition}[Coups spéciaux]\label{prop:speciaux}
+Une promotion s'écrit $T^{(k)}_{f\to t}$, avec $k = 5$, 4, 3 ou 2 pour une dame, une tour, un fou
+ou un cavalier. Une prise en passant s'écrit $T_{f\to t}\,D_c$, où $c$ est la case du pion pris. Un
+roque s'écrit $T_{f\to t}\,T_{f'\to t'}$, produit du coup du roi et de celui de la tour, et ces deux
+facteurs commutent.
 \end{proposition}
-\begin{proof}
-Pour un coup simple, une prise ou une promotion, les deux premières écritures sont le point (1)
-de la proposition~\ref{prop:coup}. Les trois autres portent sur l'indice 64. Elles écrivent 0,
-ou $b_{64}$ qui vaut 0, dans la sentinelle. Pour la prise en passant, $b'_c = 0$ est l'effet de
-$-E_{cc}$. Pour le roque, les deux dernières écritures sont le point (1) appliqué à la tour. Dans
-tous les cas, la coordonnée 64 ne reçoit que des zéros.
-\end{proof}
 
-La sentinelle évite tout cas particulier. Les quatre sortes de coups suivent le même chemin de
-calcul, ce qui est la condition pour les traiter par lots.
+La matrice $T$ compte 4\,096 coefficients, mais 2 à 4 de ses lignes seulement diffèrent de
+l'identité. Nous n'avons donc pas besoin de la construire.
 
-\begin{table}[H]
-\centering\small
-\begin{tabular}{>{\raggedright\arraybackslash}p{2.5cm}>{\raggedright\arraybackslash}p{5.6cm}lcc}
-\toprule
-Coup & Matrice $T$ & Ligne $(f, t, k, c, f', t')$ & Écritures utiles & Rang\\
-\midrule
-Simple ou prise & $I - E_{ff} - E_{tt} + E_{tf}$ & $(f, t, 1, 64, 64, 64)$ & 2 & 63\\
-Promotion & $I - E_{ff} - E_{tt} + k\,E_{tf}$ & $(f, t, k, 64, 64, 64)$ & 2 & 63\\
-Prise en passant & $I - E_{ff} - E_{tt} - E_{cc} + E_{tf}$ & $(f, t, 1, c, 64, 64)$ & 3 & 62\\
-Roque & $I - E_{ff} - E_{tt} + E_{tf} - E_{f'f'} - E_{t't'} + E_{t'f'}$ & $(f, t, 1, 64, f', t')$ &
-4 & 62\\
-\bottomrule
-\end{tabular}
-\caption{Les quatre sortes de coups, en matrice et en forme réduite. Les six pièces n'utilisent
-que la première ligne, sauf le pion (promotion, prise en passant) et le roi (roque).}
-\end{table}
+\begin{proposition}[Forme réduite]\label{prop:reduit}
+Ajoutons au vecteur une 65\textsuperscript{e} case, la sentinelle d'indice 64, toujours nulle.
+Décrivons un coup par la ligne $(f, t, k, c, f', t')$, où $c$, $f'$ et $t'$ valent 64 quand ils ne
+servent pas. Alors $b' = T\,b$ s'obtient par cinq écritures, lues sur l'ancien vecteur :
+\[ b'_t = k\,b_f,\qquad b'_f = 0,\qquad b'_c = 0,\qquad b'_{t'} = b_{f'},\qquad b'_{f'} = 0. \]
+\end{proposition}
 
-\subsection{Une partie est un produit de matrices}\label{th:partie}
-Jouer $n$ coups revient à multiplier $n$ matrices, $b_n = T_n \cdots T_1\, b_0 = G\, b_0$.
-Appelons \emph{permutation partielle pondérée} une matrice qui a au plus un coefficient non nul
-par ligne et au plus un par colonne.
+La sentinelle supprime tout cas particulier. Un coup simple écrit des zéros dans la case 64, qui
+reste nulle. Les quatre sortes de coups suivent donc le même chemin de calcul, ce qui est la
+condition pour les traiter par lots.
+
+\subsection{Une partie, la marche arrière et une fin imposée}
+Jouer $n$ coups revient à multiplier $n$ matrices, $b_n = T_n\cdots T_1\, b_0 = G\, b_0$.
 
 \begin{proposition}[L'opérateur d'une partie]\label{prop:partie}
-Toute matrice de coup est une permutation partielle pondérée, et le produit de deux telles
-matrices en est une. L'opérateur $G$ se décrit donc par deux tableaux de 64 valeurs,
-$\mathrm{src}$ et $\mathrm{coef}$, tels que $b_n[i] = \mathrm{coef}_i\cdot
-b_0[\mathrm{src}_i]$. Jouer un coup de plus les met à jour par les écritures de la
-proposition~\ref{prop:reduit} :
-\[ \mathrm{src}'_t = \mathrm{src}_f,\qquad \mathrm{coef}'_t = k\,\mathrm{coef}_f,\qquad
-\mathrm{coef}'_f = 0, \]
-et de même pour la case $c$ et pour la tour du roque. Le rang de $G$ est le nombre de cases $i$
-telles que $\mathrm{coef}_i \ne 0$.
+La matrice $G$ a au plus un coefficient non nul par ligne et par colonne. Elle tient dans deux
+tableaux de 64 valeurs, tels que $b_n[i] = \mathrm{coef}_i\, b_0[\mathrm{src}_i]$, que les écritures
+de la proposition~\ref{prop:reduit} mettent à jour. Son rang est le nombre de cases $i$ où
+$\mathrm{coef}_i \ne 0$.
 \end{proposition}
-\begin{proof}
-La matrice $T$ a une ligne nulle ($f$), une colonne nulle ($t$), le coefficient $k$ en $(t, f)$
-et des 1 sur le reste de la diagonale. Elle a donc au plus un coefficient non nul par ligne et par
-colonne. Si $A$ et $B$ ont cette propriété, la ligne $i$ de $AB$ est un multiple d'une seule
-ligne de $B$, donc elle a au plus un coefficient non nul, et le même raisonnement vaut pour les
-colonnes. Enfin, la ligne $t$ de $TG$ vaut $k$ fois la ligne $f$ de $G$, la ligne $f$ de $TG$
-est nulle, et les autres lignes sont inchangées. Ce sont les écritures annoncées.
-\end{proof}
 
-Les étiquettes se lisent sur l'échiquier. $\mathrm{src}_i$ indique de quelle case initiale vient
-le contenu de la case $i$. Une colonne nulle de $G$ désigne une case initiale dont le contenu a
-disparu, par exemple une pièce prise.
+\begin{figure}[H]
+\centering\includegraphics[width=.92\textwidth]{figs/composition.pdf}
+\caption[La partie espagnole, variante d'échange]{La partie espagnole, variante d'échange, après 4…dxc6. Chaque case porte l'origine de son
+contenu, et « 0 » marque une case vidée. \input{gen/composition}\unskip.}\label{fig:composition}
+\end{figure}
 
-\subsection{Revenir en arrière}\label{th:retour}
-D'après la proposition~\ref{prop:coup}, un coup sans prise s'inverse par $R$. Avec une prise, il
-manque la pièce effacée. Trois écritures traitent ce cas.
+Revenir en arrière pose un problème dès qu'il y a prise. Nous avons étudié deux réponses. La
+première garde les pièces prises dans un cimetière.
 
-\textbf{L'inverse affine.} Nous conservons à part la liste des pièces prises. Le retour s'écrit
-$b = R\,b' + \text{correction}$, où la correction remet la pièce prise sur sa case.
-
-\textbf{Le cimetière.} Nous ajoutons au vecteur 30 cases, une par pièce capturable, ce qui donne
-$x\in\mathbb{Z}^{94}$. Une prise devient un cycle de trois cases. La pièce qui prend va en $t$, la
-pièce prise va au cimetière, et la case de départ reçoit le vide qui occupait le cimetière.
-
-\begin{proposition}[Coups inversibles dans l'espace étendu]\label{prop:cimetiere}
-Dans l'espace à 94 dimensions, un coup simple est la transposition des cases $f$ et $t$. Une
-prise est le cycle qui envoie $f$ sur $t$, $t$ sur une case libre $g$ du cimetière, et $g$ sur
-$f$. La matrice $\tilde T$ d'un coup sans promotion est donc une matrice de permutation, et
-$\tilde T^{-1} = \tilde T^{\top}$. Avec une promotion, $\tilde T = \Delta\,\Pi$, où $\Pi$ est une
-permutation et $\Delta$ la matrice diagonale qui porte $k$ en $t$, et
-$\tilde T^{-1} = \Pi^{\top} \Delta^{-1}$. Le produit $\tilde G$ de tous les coups d'une partie est
-inversible.
+\begin{proposition}[Le cimetière]\label{prop:cimetiere}
+Ajoutons au vecteur 30 cases, une par pièce capturable. Une prise devient alors un cycle de trois
+cases, et chaque coup une matrice monomiale, avec un seul coefficient non nul par ligne et par
+colonne. Ces matrices sont inversibles, et l'inverse d'un coup sans promotion est sa transposée.
 \end{proposition}
-\begin{proof}
-Pour un coup simple, $x_t = 0$ avant le coup. Échanger les coordonnées $f$ et $t$ pose donc la
-pièce en $t$ et le zéro en $f$. Pour une prise, $x_g = 0$, et le cycle pose la pièce en $t$, la
-pièce prise en $g$ et le zéro en $f$. Une matrice de permutation est orthogonale, d'où son
-inverse. Un produit de matrices inversibles est inversible.
-\end{proof}
 
-\textbf{La relation arrière.} Si nous ne conservons rien, l'inverse d'un coup n'est plus une
-fonction mais une relation.
+La seconde réponse ne garde rien et accepte que le passé soit incertain.
 
 \begin{proposition}[Les prédécesseurs d'une position]\label{prop:arriere}
-Soit $b$ une position obtenue par un coup de $f$ vers $t$, sans promotion, prise en passant ni
-roque. Les vecteurs $x$ tels que $T\,x = b$ sont exactement
-\[ x = R\,b + c\,e_t,\qquad c \in \mathbb{Z}. \]
-Parmi eux, les positions d'échecs sont celles où $c = 0$ (coup sans prise) ou $c$ est une pièce
-adverse (prise).
+Soit $b$ obtenue par un coup simple de $f$ vers $t$. Les vecteurs $x$ tels que $T\,x = b$ sont
+exactement $x = R\,b + c\,e_t$, avec $c \in \mathbb{Z}$. Parmi eux, les positions d'échecs sont
+celles où $c = 0$, sans prise, ou bien où $c$ est une pièce adverse.
 \end{proposition}
-\begin{proof}
-Après le coup, $b_f = 0$. Le vecteur $R\,b$ porte $b_t$ en $f$ et 0 en $t$, donc $T R\,b = b$.
-Comme $T e_t = 0$ (proposition~\ref{prop:coup}), on a $T(R\,b + c\,e_t) = b$ pour tout $c$.
-Réciproquement, si $T x = b$, alors $x_s = b_s$ hors de $f$ et $t$, et $x_f = b_t$. Seule la
-coordonnée $x_t$ reste libre, et $x = R\,b + x_t\,e_t$.
-\end{proof}
 
-Le paramètre libre $c$ est l'information détruite par la prise. En marche arrière, chaque valeur
-possible de $c$ ouvre une branche.
+Le paramètre $c$ est l'information détruite par la prise. En marche arrière, chacune de ses valeurs
+ouvre une branche (figure~\ref{fig:retro}). Pour cette position, \input{gen/retro}\unskip.
 
 \begin{figure}[H]
 \centering\includegraphics[width=\textwidth]{figs/retro.pdf}
 \caption{Les blancs viennent de jouer un cavalier en e5. S'il venait de d3, il a pu ne rien
 prendre, ou prendre une pièce noire de l'une des cinq sortes. Chaque valeur de $c$ donne un
-prédécesseur différent.}
+prédécesseur différent.}\label{fig:retro}
 \end{figure}
 
-\subsection{Imposer une fin}\label{th:impose}
-La relation arrière permet de retourner la question habituelle. Au lieu de chercher le meilleur
-coup, nous fixons une condition finale, par exemple un mat étouffé, et nous cherchons une suite de
-coups qui y conduit. La condition est un \emph{prédicat}, c'est-à-dire une fonction de la
-position qui répond vrai ou faux. La méthode procède en deux temps.
-\begin{itemize}
-\item \textbf{Synthèse des buts.} Le programme ne reçoit aucune position finale. Il en fabrique
-en modifiant légèrement le plateau autour du roi visé, sans ajouter de pièce, et garde celles qui
-satisfont le prédicat.
-\item \textbf{Rencontre au milieu.} Le programme développe les coups légaux depuis la position
-actuelle. Depuis chaque but, il remonte d'un demi-coup grâce à la proposition~\ref{prop:arriere}.
-Une position atteinte des deux côtés fournit la suite de coups.
-\end{itemize}
+Cette relation permet de retourner la question. Au lieu de chercher le meilleur coup, nous fixons
+une condition finale, par exemple un mat étouffé, et cherchons une suite de coups qui y mène. Le
+programme fabrique des positions finales proches de l'actuelle qui satisfont la condition. Il les
+relie ensuite à la position de départ par une rencontre au milieu, avec les coups légaux vers
+l'avant et les prédécesseurs vers l'arrière.
 
-\begin{note}
-\textbf{À retenir.} Tout coup s'écrit $T = I - E_{ff} - E_{tt} + k\,E_{tf}$, avec un terme de
-plus pour la prise en passant et un second déplacement pour le roque. Cette matrice se réduit à
-une ligne de six entiers et à cinq écritures. Une partie est un produit de telles matrices, qui
-tient dans deux tableaux d'étiquettes. Le noyau de $T$ est la case d'arrivée, donc une prise
-détruit de l'information. Rangée dans un cimetière, elle rend toutes les matrices inversibles.
-Sinon, elle réapparaît en marche arrière sous forme de branches.
-\end{note}
+Sur la position de la figure~\ref{fig:etouffe}, avec pour seule consigne un mat étouffé en trois
+demi-coups, le moteur trouve \input{gen/etouffe}\unskip. C'est le mat de Philidor, que personne ne
+lui a fourni.
 
-\section{Le calcul par lots}
+\begin{figure}[H]
+\centering\includegraphics[width=\textwidth]{figs/etouffe.pdf}
+\caption{La suite trouvée par l'imposition d'une fin. Le programme a construit la position finale,
+puis l'a reliée à la position de départ.}\label{fig:etouffe}
+\end{figure}
 
-\subsection{Empiler les plateaux}\label{th:lots}
-Nous rangeons $N$ plateaux dans un tableau de forme $(N, 65)$, sentinelle comprise, et $N$ coups
-dans un tableau de forme $(N, 6)$. D'après la proposition~\ref{prop:reduit}, appliquer un coup
-à chaque plateau revient à une lecture groupée (\emph{gather}) des valeurs $b_f$ et $b_{f'}$, puis
-à une écriture groupée (\emph{scatter}) sur les cases $t$, $t'$, $f$, $c$ et $f'$. Aucun
-branchement ne dépend du coup, et la matrice $64\times64$ n'est jamais construite.
+\subsection{Le calcul par lots sur GPU}
+Le GPU traite des lots. Nous rangeons $N$ plateaux dans un tableau de forme $(N, 65)$, et $N$ coups
+dans un tableau de forme $(N, 6)$. D'après la proposition~\ref{prop:reduit}, jouer tous les coups
+revient à une lecture groupée suivie d'une écriture groupée, sans aucun test
+(figure~\ref{fig:lots}).
 
-\subsection{Les 70 plans de coups}\label{th:plans}
-Pour produire tous les coups d'un lot, nous construisons un masque de forme $(N, 70, 64)$. Chaque
-plan $p$ correspond à un décalage fixe $\delta_p$. Dans ce plan, la case $f$ vaut vrai si la pièce
-posée en $f$ peut jouer ce décalage. Les 70 plans couvrent tous les coups possibles.
+\begin{figure}[H]
+\centering\includegraphics[width=\textwidth]{figs/lots.pdf}
+\caption{Une position et ses quatre fils, vus comme les lignes d'un tableau (cases a4 à h1, puis la
+sentinelle). Deux cellules seulement changent dans chaque fils.}\label{fig:lots}
+\end{figure}
 
-\begin{table}[H]
-\centering\small
-\begin{tabular}{llll}
-\toprule
-Plans & Décalage & Pièces concernées & Origine\\
-\midrule
-0 à 27 & 4 diagonales, distances 1 à 7 & fou, dame, et roi à la distance 1 &
-proposition~\ref{prop:rayon}\\
-28 à 55 & 4 directions orthogonales, distances 1 à 7 & tour, dame, et roi à la distance 1 &
-proposition~\ref{prop:rayon}\\
-56 à 63 & 8 sauts & cavalier & proposition~\ref{prop:pas}\\
-64 à 67 & avance simple, avance double, 2 prises & pion & section~\ref{th:pion}\\
-68 et 69 & petit roque, grand roque & roi & section~\ref{th:echec}\\
-\bottomrule
-\end{tabular}
-\caption{Les 70 plans. Le plan d'un rayon de direction numéro $j$ et de distance $k$ a l'indice
-$7j + k - 1$.}
-\end{table}
-
-Les plans de rayons se calculent comme la propagation de la proposition~\ref{prop:rayon}, mais vus
-depuis la case de départ. Le masque « chemin encore libre » se met à jour à chaque distance par un
-décalage du masque des cases vides. Le décodage tient ensuite en une opération. La liste des
-indices non nuls du masque donne des triplets (plateau, plan, case de départ), et la case
-d'arrivée vaut $t = f + \delta_p$, où $\delta_p = 8 d_r + d_c$ est le décalage du plan exprimé en
-indices.
+\label{sec:plans}Pour générer les coups, nous construisons un masque de forme $(N, 70, 64)$. Chaque
+plan correspond à un décalage fixe $\delta_p$ : 56 plans de rayons (8 directions et 7 distances), 8
+sauts de cavalier, 4 coups de pion et 2 roques. La case $f$ d'un plan vaut vrai si la pièce posée
+en $f$ peut jouer ce décalage. La liste des indices non nuls donne alors tous les coups du lot,
+avec $t = f + \delta_p$.
 
 \begin{figure}[H]
 \centering\includegraphics[width=\textwidth]{figs/plans.pdf}
-\caption{Après 1.e4 e5 2.Cf3 Cc6 3.Fc4 Cf6. En haut, six plans, où les points marquent les cases de
-départ et la flèche montre un coup du plan. En bas, le nombre de cases de départ actives dans
-chacun des 70 plans.}
+\caption[Les 70 plans de coups]{Après 1.e4 e5 2.Cf3 Cc6 3.Fc4 Cf6. En haut, six plans, où les points marquent les cases de
+départ et la flèche un coup du plan. En bas, le nombre de cases actives dans chacun des 70 plans.
+Le masque contient \input{gen/plans_total}\unskip.}\label{fig:plans}
 \end{figure}
 
-\subsection{Le test d'échec vu depuis le roi}\label{th:vueroi}
-Pour filtrer les coups pseudo-légaux, il faut tester l'échec sur chaque position candidate.
-Calculer le masque d'attaque de tout le camp adverse coûterait cher. Une symétrie permet de
-regarder seulement depuis le roi.
+Il reste à éliminer les coups qui laissent le roi en échec. Calculer toutes les attaques adverses
+coûterait cher. Une symétrie permet de regarder depuis le roi seulement.
 
 \begin{proposition}[Symétrie de l'attaque]\label{prop:symetrie}
-Pour le cavalier, le roi, le fou, la tour et la dame, une pièce posée en $s$ attaque la case $r$
-si et seulement si une pièce de même sorte posée en $r$ attaquerait $s$. Pour le pion, la
-propriété vaut en inversant le sens d'avance.
+Un cavalier, un fou, une tour, une dame ou un roi posé en $s$ attaque la case $r$ si et seulement
+si la même pièce posée en $r$ attaquerait $s$. Pour un pion, la propriété vaut en inversant le sens
+de la marche.
 \end{proposition}
-\begin{proof}
-Les ensembles de pas du cavalier et du roi sont symétriques : si $d$ est un pas, $-d$ en est un.
-Pour une pièce glissante, les cases strictement comprises entre $s$ et $r$ sont les mêmes dans les
-deux sens, donc la condition « chemin libre » de la proposition~\ref{prop:rayon} aussi. Un pion
-attaque en diagonale vers l'avant. La case d'où il attaque $r$ se trouve donc en diagonale de $r$,
-dans le sens opposé.
-\end{proof}
 
-Le roi est donc en échec si, en partant de sa case, on rencontre un cavalier adverse à un saut de
-cavalier, un roi adverse sur une case voisine, un pion adverse sur l'une des deux cases
-diagonales situées devant lui, ou si la première pièce rencontrée sur un rayon est une dame ou une
-tour adverse (rayon orthogonal), une dame ou un fou adverse (diagonale). Les indices des cases à
-lire ne dépendent que de la case du roi. Ils sont calculés une fois pour toutes, et les indices
-hors du plateau pointent sur la sentinelle.
+Le moteur lit donc, depuis la case du roi, ses rayons, ses sauts de cavalier, ses voisines et deux
+cases de pion (figure~\ref{fig:vueroi}). Les indices de ces cases ne dépendent que de la case du
+roi. Ils sont calculés une fois pour toutes, soit \input{gen/vue_roi}\unskip.
 
 \begin{figure}[H]
 \centering\includegraphics[width=.4\textwidth]{figs/vue_roi.pdf}
-\caption{Les cases lues pour un roi en e4.}
+\caption{Les cases lues pour tester l'échec d'un roi en e4. Les indices hors du plateau pointent
+sur la sentinelle.}\label{fig:vueroi}
 \end{figure}
 
-\subsection{Les bitboards}\label{th:bitboard}
-Un masque de 64 cases tient dans un entier de 64 bits, où le bit $i$ correspond à la case $i$. Un
-décalage de masque devient un décalage de bits de $8 d_r + d_c$ positions, suivi d'un masque de
-colonnes qui supprime les bits passés d'un bord à l'autre. Une opération logique case par case
-devient une opération logique sur un seul entier. Le noyau CUDA de la partie~III utilise cette
-représentation.
+Le dernier gain vient d'un noyau CUDA écrit à la main. Un fil d'exécution y traite une position. Il
+range les pièces dans des bitboards, calcule les cases attaquées, repère les échecs et les pièces
+clouées, puis produit directement les coups légaux, plan par plan. Il ne crée aucun coup
+pseudo-légal à rejeter.
 
-\begin{note}
-\textbf{À retenir.} Les plateaux s'empilent dans un tableau $(N, 65)$. Un coup est une ligne de
-six entiers, appliquée par une lecture et une écriture groupées. Les 70 plans produisent en une
-passe tous les coups d'un lot, et le test d'échec lit un nombre fixe de cases autour du roi.
-\end{note}
-
-\section{La recherche du meilleur coup}
-
-\subsection{L'évaluation : un produit scalaire}\label{th:eval}
-Pour comparer des positions, il faut un nombre. Notre évaluation additionne, pour chaque pièce, sa
-valeur de base et un bonus qui dépend de sa case. Les valeurs de base sont 100 pour le pion, 320
-pour le cavalier, 330 pour le fou, 500 pour la tour et 900 pour la dame, en centipions. Les bonus
-viennent de tables fixes, une par pièce, qui favorisent par exemple un cavalier au centre
-\cite{michniewski}. Rangeons le tout dans une table $E$ de 13 lignes, une par valeur possible
-d'une case, et 65 colonnes. L'évaluation du point de vue du camp $\varepsilon$ s'écrit
-\[ e(b) = \varepsilon \sum_{s=0}^{63} E[\,b_s + 6,\ s\,] = \varepsilon\,\langle X(b), E\rangle, \]
-où $X(b)$ est la matrice $13\times65$ qui vaut 1 en $(b_s + 6, s)$ et 0 ailleurs. C'est une
-lecture groupée dans $E$, suivie d'une somme par plateau. Les tables des noirs sont celles des
-blancs, retournées de haut en bas et changées de signe.
+Chaque position a un nombre de fils différent. Le noyau procède donc en trois passes. Chaque fil
+d'exécution compte d'abord ses coups. Une somme cumulée donne ensuite à chaque position la place de
+ses fils dans le tableau de sortie, puis chaque fil d'exécution écrit ses coups. Pour le dernier
+niveau d'un perft, la première passe suffit. La figure~\ref{fig:passes} montre ces passes sur un
+lot réel de \input{gen/passes}\unskip.
 
 \begin{figure}[H]
-\centering\includegraphics[width=.8\textwidth]{figs/evaluation.pdf}
-\caption{Les tables du pion et du cavalier blancs. Un pion gagne de la valeur en avançant, un
-cavalier en perd sur les bords.}
+\centering\includegraphics[width=\textwidth]{figs/passes.pdf}
+\caption{Les passes du noyau sur les positions obtenues après 1.e4 e5 et un coup blanc. En haut, le
+nombre de coups légaux de chaque position. En bas, la place de ses fils dans le tableau de
+sortie.}\label{fig:passes}
 \end{figure}
 
-Évaluer une position au milieu d'un échange de pièces donne un nombre trompeur. La
-\emph{quiescence} prolonge donc la recherche au-delà de la profondeur prévue, en ne jouant que des
-prises. À chaque nœud, le camp au trait peut aussi s'arrêter et garder l'évaluation de la
-position. Pour borner cet arbre, nous ne gardons que les prises où la pièce prise vaut au moins
-autant que celle qui prend, les promotions et les prises en passant, sur 4 demi-coups au plus.
+\subsection{La recherche du meilleur coup}
+Pour comparer des positions, le moteur les note. L'évaluation additionne la valeur du matériel et
+un bonus de case lu dans une table fixe \cite{michniewski}. Sur un lot, c'est une lecture groupée
+dans une table de 13 lignes et 65 colonnes, suivie d'une somme par plateau. La quiescence prolonge
+la recherche sur quatre demi-coups au plus, en ne jouant que les prises d'une pièce au moins aussi
+chère que celle qui prend.
 
-\subsection{Negamax et l'écriture (max, +)}\label{th:maxplus}
-Les blancs choisissent le coup qui maximise l'évaluation, les noirs celui qui la minimise. Prenons
-un arbre jouet. La racine a trois fils, et chaque fils a trois feuilles évaluées. Un fils vaut le
-minimum de ses feuilles, et la racine vaut le maximum de ses fils. Le moteur utilise la forme
-\emph{negamax}, qui traite les deux camps de la même façon. Chaque nœud évalue la position du
-point de vue du camp au trait, et
-\[ v(p) = \max_{c\,\in\,\text{fils}(p)} \bigl(-v(c)\bigr). \]
+Les blancs maximisent l'évaluation, les noirs la minimisent. La forme negamax traite les deux camps
+de la même façon. Chaque nœud note la position du point de vue du camp au trait, et
+$v(p) = \max_c \bigl(-v(c)\bigr)$ sur ses fils $c$.
 
-Remplacez maintenant l'addition par le maximum, et la multiplication par l'addition. Vous obtenez
-le semi-anneau $(\max, +)$, dans lequel le produit d'une matrice par un vecteur s'écrit
-$(A\otimes x)_i = \max_j (A_{ij} + x_j)$.
-
-\begin{proposition}[Un niveau de negamax est un produit]\label{prop:maxplus}
-Soit $A$ la matrice dont le coefficient $(i, j)$ vaut 0 si le nœud $j$ est un fils du nœud $i$, et
-$-\infty$ sinon. Alors le vecteur des valeurs des parents est
+\begin{proposition}[Negamax en algèbre (max, +)]\label{prop:maxplus}
+Notons $(A\otimes x)_i = \max_j (A_{ij} + x_j)$. Soit $A$ la matrice où $A_{ij} = 0$ si $j$ est un
+fils de $i$, et $A_{ij} = -\infty$ sinon. Alors les valeurs des parents valent
 $v_{\text{parents}} = A \otimes (-v_{\text{fils}})$.
 \end{proposition}
-\begin{proof}
-$(A \otimes (-v))_i = \max_j (A_{ij} - v_j)$. Les termes où $j$ n'est pas un fils de $i$ valent
-$-\infty$ et ne comptent pas. Il reste $\max_{j \in \text{fils}(i)} (-v_j)$, qui est la
-définition du negamax.
-\end{proof}
 
-La recherche en pleine largeur procède ainsi, niveau par niveau. Sa limite est la taille de
-l'arbre. Une position offre environ 35 coups, donc de l'ordre de $35^d$ feuilles à $d$
-demi-coups.
+La recherche en pleine largeur applique ce produit niveau par niveau, sur des lots entiers. Sa
+limite est la taille de l'arbre. Une position offre environ 35 coups, donc de l'ordre de $35^d$
+feuilles à $d$ demi-coups.
 
-\subsection{L'alpha-bêta : ne pas lire ce qui ne change rien}\label{th:alphabeta}
-Parcourez l'arbre jouet de gauche à droite. Le premier fils vaut 3, donc les blancs sont sûrs
-d'obtenir au moins 3. Dans le deuxième fils, la première feuille vaut 2. Comme les noirs y
-choisiront le minimum, ce fils vaudra au plus 2. Il ne peut pas dépasser 3, et ses deux autres
-feuilles ne servent à rien. C'est une \emph{coupure}.
+La figure~\ref{fig:arbre} montre l'alpha-bêta sur un arbre jouet. Le premier fils vaut 3, donc les
+blancs sont sûrs d'obtenir au moins 3. Dans le deuxième fils, la première feuille vaut 2. Les noirs
+y obtiendront au plus 2, donc ce fils ne battra pas le premier, et ses autres feuilles sont
+inutiles. C'est une coupure. L'ordre des fils décide du nombre de coupures.
 
 \begin{figure}[H]
 \centering\includegraphics[width=\textwidth]{figs/arbre.pdf}
-\caption{Le même arbre, parcouru de trois façons. Le minimax lit 9 feuilles. L'alpha-bêta en lit 7,
-car il coupe le deuxième fils après sa première feuille. Si les feuilles sont triées de la
-meilleure à la pire pour le camp qui choisit, il n'en lit que 5. La notation « $\le 2$ » désigne
-une valeur connue seulement par une borne.}
+\caption{Le même arbre parcouru de trois façons. L'alpha-bêta lit 7 feuilles au lieu de 9. Si les
+feuilles sont triées de la meilleure à la pire pour le camp qui choisit, il n'en lit que 5. La
+notation « $\le 2$ » désigne une valeur connue seulement par une borne.}\label{fig:arbre}
 \end{figure}
 
-Chaque nœud reçoit une fenêtre $(\alpha, \beta)$. La borne $\alpha$ est ce que le camp au trait
-s'est déjà assuré ailleurs, $\beta$ ce que l'adversaire s'est déjà assuré. Dès qu'un fils atteint
-une valeur $\ge \beta$, les fils suivants ne servent plus.
+Nous lisons l'alpha-bêta autrement. Au lieu d'une valeur par nœud, nous gardons un intervalle
+$[L, U]$ qui la contient. Chaque feuille lue resserre les intervalles de ses ancêtres, par les
+produits de la proposition~\ref{prop:maxplus} appliqués aux bornes basses et aux bornes hautes.
 
-\begin{proposition}[Ce que renvoie l'alpha-bêta]\label{prop:alphabeta}
-Notons $v^*(p)$ la valeur negamax exacte d'un nœud et $v$ la valeur renvoyée par l'alpha-bêta,
-dans sa variante \emph{fail-soft}, pour la fenêtre $(\alpha, \beta)$. Alors :
-\begin{itemize}
-\item si $\alpha < v < \beta$, $v = v^*(p)$ ;
-\item si $v \le \alpha$, $v^*(p) \le v$, et $v$ est une borne haute ;
-\item si $v \ge \beta$, $v^*(p) \ge v$, et $v$ est une borne basse.
-\end{itemize}
-Dans le meilleur ordre des fils, avec $b$ coups par position et une profondeur $d$, l'alpha-bêta
-lit $b^{\lceil d/2\rceil} + b^{\lfloor d/2\rfloor} - 1$ feuilles au lieu de $b^d$.
+\begin{proposition}[Convergence et décision]\label{prop:intervalles}
+Quand on lit les feuilles une à une, les intervalles de tous les nœuds se resserrent, et ils se
+réduisent à la valeur exacte après un nombre fini de lectures. À la racine, le coup $a$ est un
+meilleur coup dès que $L(a) \ge \max_{b \ne a} U(b)$.
 \end{proposition}
-\noindent Ce résultat classique est dû à Knuth et Moore \cite{knuth}. À temps égal, la profondeur
-atteignable double presque. L'ordre des fils décide donc de l'efficacité, et les deux cas de
-borne ont une conséquence pratique à la racine. Un coup dont la valeur n'est qu'une borne haute
-n'a pas de score exact, et il ne faut pas le comparer aux autres comme s'il en avait un. La
-partie~V raconte le bogue que cette confusion a produit.
 
-\subsection{L'alpha-bêta comme convergence d'intervalles}\label{th:intervalles}
-Cette formulation relie l'alpha-bêta au calcul matriciel. Au lieu de calculer la valeur exacte de
-chaque nœud, nous tenons à jour un intervalle $[L, U]$ qui la contient. Au départ, nous savons
-seulement que l'évaluation est bornée. Chaque feuille lue resserre les intervalles de ses
-ancêtres, par les produits de la proposition~\ref{prop:maxplus} appliqués d'un côté aux bornes
-basses et de l'autre aux bornes hautes.
-
-\begin{proposition}[Convergence et critère de décision]\label{prop:intervalles}
-Quand on lit les feuilles une à une, les intervalles $[L, U]$ de tous les nœuds décroissent pour
-l'inclusion, et ils se réduisent à la valeur exacte au bout d'un nombre fini de lectures. À la
-racine, le coup $a$ est un meilleur coup dès que
-\[ L(a) \ge \max_{b \ne a} U(b). \]
-\end{proposition}
-\begin{proof}
-Les opérations $\max$ et $x \mapsto -x$ sont monotones. Remplacer une borne d'une feuille par sa
-valeur exacte ne peut donc que relever les $L$ et abaisser les $U$ de ses ancêtres. L'arbre a un
-nombre fini de feuilles. Quand toutes sont lues, $L = U$ partout. Enfin, si
-$L(a) \ge U(b)$ pour tout autre coup $b$, alors $v^*(a) \ge L(a) \ge U(b) \ge v^*(b)$.
-\end{proof}
-
-Il ne s'agit pas d'une contraction au sens de Banach, qui garantirait une vitesse géométrique.
-C'est une itération monotone sur un ensemble fini, dite de Kleene, qui atteint son point fixe en
-un nombre fini de pas. Les valeurs exactes des autres coups sont inutiles une fois le critère
-atteint. L'alpha-bêta est la règle d'arrêt de cette convergence. Cette lecture permet de le
-paralléliser, puisque l'on peut lire les feuilles par paquets tant que le critère n'est pas
-atteint.
+C'est le critère d'arrêt de B* \cite{berliner}. Sur l'arbre jouet, il est atteint après
+\input{gen/decision}\unskip, exactement quand l'alpha-bêta s'arrête (figure~\ref{fig:intervalles}).
+L'alpha-bêta apparaît ainsi comme la règle d'arrêt d'une convergence monotone. Cette lecture
+autorise à lire les feuilles par paquets, tant que le critère n'est pas atteint.
 
 \begin{figure}[H]
 \centering\includegraphics[width=\textwidth]{figs/intervalles.pdf}
-\caption{Les intervalles des trois fils de la racine de l'arbre jouet, bornés au départ par
-$[0, 15]$, feuille après feuille, dans l'ordre de lecture de l'alpha-bêta.}
+\caption{Les intervalles des trois fils de la racine, bornés au départ par $[0, 15]$, feuille après
+feuille dans l'ordre de lecture de l'alpha-bêta. La ligne pointillée marque le moment où le critère
+de décision est atteint.}\label{fig:intervalles}
 \end{figure}
 
-\subsection{L'alpha-bêta par lots : le tri et les vagues}\label{th:vagues}
-Sur GPU, lire les fils un par un donnerait des lots trop petits, et la plupart des cœurs
-resteraient inactifs. Nous trions donc les fils du plus prometteur au moins prometteur, puis nous
-les découpons en \emph{vagues}. Le GPU évalue la première vague pour tous les parents du lot en
-même temps. Les parents coupés quittent le lot. Les autres passent à la vague suivante, avec une
-fenêtre plus étroite. Le tri MVV/LVA place les prises en tête, la plus grosse victime prise par
-le plus petit attaquant d'abord.
+Sur GPU, lire les fils un par un donnerait des lots trop petits. Le moteur trie donc les fils de
+chaque position, puis les cherche par vagues (figure~\ref{fig:vagues}). La première vague contient
+le meilleur candidat de chaque position du lot. Les positions coupées quittent le lot. Les autres
+passent à la vague suivante, avec une fenêtre plus étroite. C'est la règle de Feldmann, appliquée à
+tout un lot \cite{feldmann}.
+
+Le tri place d'abord les prises, de la plus grosse victime prise par le plus petit attaquant
+jusqu'à l'inverse. Le mode adaptatif choisit le découpage en vagues selon la taille estimée du
+sous-arbre. Pour chaque découpage et chaque tri, un test vérifie que le score est identique à celui
+de la pleine largeur. L'élagage ne change donc pas le résultat.
 
 \begin{figure}[H]
-\centering\includegraphics[width=.9\textwidth]{figs/vagues.pdf}
-\caption{Découpage en vagues selon le rang du fils. YBW cherche l'aîné seul, puis tous ses frères
-ensemble \cite{ybw}. Le mode hybride ajoute une vague intermédiaire. Le mode 1-2-4 double la
-taille de la vague à chaque étape. Le mode adaptatif choisit le découpage lot par lot, selon la
-taille estimée du sous-arbre. Il prend tous les fils d'un coup sous $3\times10^4$ nœuds, YBW sous
-$3\times10^7$, hybride sous $3\times10^9$, et 1-2-4 au-delà.}
+\centering\includegraphics[width=.85\textwidth]{figs/vagues.pdf}
+\caption{Découpage des fils en vagues selon leur rang après tri. La règle « Young Brothers Wait »
+cherche l'aîné seul, puis tous ses frères. Le mode adaptatif choisit, lot par lot, entre une vague
+unique et les autres découpages.}\label{fig:vagues}
 \end{figure}
 
-\begin{note}
-\textbf{À retenir.} L'évaluation est un produit scalaire avec une table. Negamax est un produit
-matrice-vecteur dans $(\max, +)$. L'alpha-bêta est la règle d'arrêt d'une convergence
-d'intervalles $[L, U]$, monotone et finie. Sur GPU, le moteur lit les fils par vagues, triés par
-MVV/LVA, et retire les parents coupés après chaque vague. D'après la
-proposition~\ref{prop:alphabeta}, cet élagage ne change pas la valeur de la racine.
-\end{note}
+À la racine, les coups sont cherchés par groupes de 1, 1, 2, 4 puis 8, le meilleur de l'itération
+précédente en tête. Si le temps manque, le moteur joue le meilleur coup des groupes terminés. Un
+coup qui ne bat pas le meilleur score ne reçoit qu'une borne haute. Le code place cette borne
+strictement sous le meilleur score, pour que ce coup ne soit jamais choisi par erreur.
+
+\subsection{Le code}
+Le moteur compte \input{gen/lignes_total}\unskip~lignes de Python et de CUDA, en 14 modules
+(figure~\ref{fig:archi}). Le même coup y est écrit trois fois, de la forme la plus lisible à la plus
+rapide, et chaque forme est testée contre la précédente (tableau~\ref{tab:ecritures}).
+L'annexe~\ref{an:code} décrit les modules un par un.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{>{\raggedright\arraybackslash}p{2.2cm}>{\raggedright\arraybackslash}p{3.9cm}>{\raggedright\arraybackslash}p{3.9cm}>{\raggedright\arraybackslash}p{3.9cm}}
+\toprule
+ & Forme dense & Forme réduite & Noyau CUDA\\
+\midrule
+Modules & \code{engine.py} & \code{reduced.py}, \code{gpu\_engine.py} & \code{gpu\_kernels.py}\\
+Plateau & vecteur de 64 entiers & ligne de 65 octets, sentinelle comprise & 12 entiers de 64 bits,
+un par sorte de pièce et par camp\\
+Coup & matrice $64\times64$ & ligne de 6 entiers & code de 64 bits\\
+Application & produit $T\,b$ & lecture et écriture groupées & écritures d'octets\\
+Légalité & test d'échec sur chaque candidat & test d'échec depuis le roi & clouages et parade,
+sans candidat rejeté\\
+Rôle & référence et tests & lots en PyTorch, repli sur processeur & production sur GPU\\
+\bottomrule
+\end{tabular}
+\caption{Les trois écritures d'un coup dans le code. Chaque forme est testée contre la
+précédente.}\label{tab:ecritures}
+\end{table}
+
+\begin{figure}[H]
+\centering\includegraphics[width=\textwidth]{figs/architecture.pdf}
+\caption{Les modules du moteur et leurs dépendances. Les liens vers \code{engine.py}, commun à tous,
+et vers \code{validate.py} ne sont pas tracés.}\label{fig:archi}
+\end{figure}
 
 % =====================================================================================================
-\clearpage
-\part{Calculs préparatoires : la théorie vérifiée par le moteur}
+\section{Protocole expérimental}\label{sec:protocole}
 
-Cette partie ne contient aucune mesure de performance. Chaque calcul applique une formule ou une
-proposition de la partie~I à une position précise et donne le nombre obtenu par le moteur. Ces
-calculs tournent sur processeur et donnent le même résultat à chaque exécution. Ils servent à
-s'assurer que l'écriture matricielle est juste avant de mesurer quoi que ce soit.
+\subsection{Matériel et logiciels}
+Les mesures sur GPU ont été faites sur des cartes NVIDIA RTX PRO 6000 louées à l'heure, pour moins
+de 20 dollars au total. Le moteur utilise PyTorch, \code{torch.compile} et un noyau CUDA compilé
+par CuPy. L'adversaire est Stockfish~16, installé sur la même machine. Les tests et les exemples de
+ce rapport tournent sur processeur.
 
-\section{Exemples chiffrés}
+\subsection{Validation}
+La justesse du moteur est vérifiée de trois façons. Les coups légaux sont comparés à ceux de la
+bibliothèque python-chess \cite{pythonchess} sur des parties aléatoires. Les comptes de perft sont
+comparés aux valeurs publiées \cite{perft}. L'alpha-bêta est comparé à la pleine largeur, qui doit
+donner le même score et un coup de même valeur.
 
-\calcul{La position de départ en vecteur}{la section~\ref{th:position}}
-\begin{python}
-from src.matrix_chess.engine import Game
-g = Game()                 # position de depart
-b = g.board.reshape(64)    # b[60] == 6 : le roi blanc en e1
-\end{python}
-Le moteur donne
-\[ \input{gen/vecteur}\unskip \]
-La première ligne de $B$, $(-4,-2,-3,-5,-6,-3,-2,-4)$, est bien la rangée~8 des noirs.
+\subsection{Débit}
+Le débit est mesuré par un perft en profondeur~6 sur deux positions. La première est la position de
+départ. La seconde est Kiwipete, une position de test riche en roques, en prises en passant et en
+promotions \cite{perft}. La référence est la commande \code{go perft} de Stockfish, qui tourne sur
+un cœur.
 
-\calcul{Le décalage comme produit de matrices}{la proposition~\ref{prop:decalage}}
-Le script compare $\shift(P, d_r, d_c)$ et $S_{d_r} P\, S_{d_c}^{\top}$ pour les 16 décalages
-utiles, soit les 8 directions du roi et les 8 sauts du cavalier. Les deux résultats sont égaux
-dans les 16 cas. Pour un pas vers le nord,
-\[ \input{gen/shiftS} \]
-La distance du roi obtenue par dilatations successives depuis e4 est égale, case par case, à
-$\max(|\Delta i|,|\Delta j|)$. Le noyau du roi de la proposition~\ref{prop:pas} est
-\[ \input{gen/noyau_roi}\unskip \]
+\subsection{Matchs contre Stockfish}
+Le moteur affronte Stockfish bridé aux niveaux 1320, 1500, 1700, 1900, 2200 et 2500, puis sans
+bridage. Chaque niveau donne deux parties, une par couleur. Les premières versions ont joué en
+3~minutes par camp. Les versions finales ont joué en 60~s plus 0,6~s par coup, avec un fil
+d'exécution et 16~Mo de table pour Stockfish.
 
-\begin{python}
-import numpy as np
-from src.matrix_chess.engine import step_attacks, KING_DIRS
-P = np.zeros((8, 8), bool); P[4, 4] = True   # roi en e4
-masque = step_attacks(P, KING_DIRS)          # 8 cases a True
-\end{python}
+Cette cadence est celle de l'ancienne calibration de \code{UCI\_Elo}. La calibration de
+Stockfish~16 a été faite à 120~s plus 1~s \cite{sfelo}. Les niveaux que nous citons sont donc
+indicatifs. Pour chaque série, nous estimons un Elo de performance par maximum de vraisemblance,
+avec le modèle logistique de l'échelle Elo et un intervalle à 95~\% tiré de l'information de
+Fisher. Les parties contre Stockfish sans bridage sont exclues, faute de niveau défini.
 
-\calcul{L'échec et le mat sur le coup du berger}{la section~\ref{th:echec}}
-Après 1.e4 e5 2.Fc4 Cc6 3.Dh5 Cf6 4.Dxf7, le moteur calcule
-\[ \input{gen/echec}\unskip \]
-Le roi est attaqué, il n'a aucune case de fuite, et aucun coup légal ne pare l'échec.
-\begin{figure}[H]
-\centering\includegraphics[width=\textwidth]{figs/echec.pdf}
-\caption{Le test d'échec en trois matrices : les cases attaquées, la case du roi, puis leur
-produit, qui contient un seul 1, en e8.}
-\end{figure}
+\subsection{Qualité des coups}
+Stockfish évalue chaque coup de nos parties. Suivant Lichess \cite{lichess}, une évaluation de $x$
+centipions devient un pourcentage de gain
+\[ W(x) = 50 + 50\left(\frac{2}{1 + e^{-0{,}00368208\,x}} - 1\right). \]
+La perte d'un coup est la baisse de $W$ qu'il cause, et une perte d'au moins 15 points est une
+gaffe. Un filtre applique la même mesure à 100 positions tirées avec une graine fixe.
 
-\calcul{Les six pièces, une par une}{le tableau de la section~\ref{th:catalogue} et les
-propositions~\ref{prop:coup} et~\ref{prop:reduit}}\label{ca:pieces}
-Pour chaque pièce, nous donnons quatre choses. Le masque $M$ de ses destinations, calculé par les
-formules de la partie~I. La matrice $T$ d'un de ses coups, restreinte aux cases $S$ qui changent,
-avec la matrice de retour $R$. La ligne de six entiers de la forme réduite et ses écritures. Le
-plan auquel le coup appartient parmi les 70. Dans les dix exemples de ce calcul et du suivant, le
-script vérifie que $T\,b$, la forme réduite et le moteur de référence donnent la même position.
+\subsection{Duel entre deux versions}
+Le duel oppose deux versions du moteur sur 100 ouvertures jugées équilibrées par Stockfish. Chacune
+est jouée deux fois, couleurs inversées, en 10~s plus 0,1~s par coup. Si $p$ est le score moyen du
+candidat et $\sigma$ l'écart-type du score par partie, sur $n$ parties, l'écart d'Elo vaut
+\[ \Delta(p) = -400 \log_{10}\!\left(\frac1p - 1\right), \quad\text{avec l'intervalle}\quad
+\Bigl[\Delta\bigl(p - 1{,}96\,\tfrac{\sigma}{\sqrt n}\bigr) ;\
+\Delta\bigl(p + 1{,}96\,\tfrac{\sigma}{\sqrt n}\bigr)\Bigr]. \]
 
-\begin{python}
-from src.matrix_chess.engine import Game, move_matrix, piece_moves
-from src.matrix_chess import reduced
-g = Game()
-M = piece_moves(g.board, 6, 4)               # masque du pion e2 : e3 et e4
-T = move_matrix(52, 36)                      # e2 = 52, e4 = 36
-b1 = T @ g.board.reshape(64)                 # b1[36] == 1, b1[52] == 0
-m = reduced.pack([(52, 36, None, None, None)])       # ligne (52, 36, 1, 64, 64, 64)
-b2 = reduced.apply_moves(reduced.extend(g.board), m) # meme resultat, sans matrice
-\end{python}
+\begin{commandes}
+python -m src.matrix_chess.bench_gpu 6
+python -m src.matrix_chess.match --preset uci-elo --prune --waves hybride
+python -m src.matrix_chess.analyse filtre games.txt -n 100 --sortie filtre.csv
+python -m src.matrix_chess.duel --a "prune=1,waves=hybride,tri=statique" \
+    --b "prune=1,waves=adaptatif,tri=mvv" -n 100 --clock 10 --inc 0.1
+\end{commandes}
 
-\medskip\noindent\textbf{Le pion : e2-e4.} La figure de la section~\ref{th:coup} montre ce coup.
-\input{gen/coup_pion}\unskip
+% =====================================================================================================
+\section{Résultats}\label{sec:resultats}
 
-\medskip\noindent\textbf{Le cavalier : g1-f3.} Les sauts vers e2 et h3 sont possibles ou non
-selon que la case porte une pièce amie.
-\begin{figure}[H]
-\centering\includegraphics[width=\textwidth]{figs/coup_cavalier.pdf}
-\caption{Le cavalier g1 depuis la position de départ. Le masque retire e2, occupée par un pion
-blanc.}
-\end{figure}
-\input{gen/coup_cavalier}\unskip
-
-\medskip\noindent\textbf{Le fou : c1-g5.} Après 1.d3 e6, la diagonale c1-h6 est ouverte.
-\begin{figure}[H]
-\centering\includegraphics[width=\textwidth]{figs/coup_fou.pdf}
-\caption{Le fou c1. Le rayon vers le nord-est court jusqu'à h6. Vers le nord-ouest, il s'arrête
-tout de suite sur le pion b2. Les deux autres diagonales sortent du plateau.}
-\end{figure}
-\input{gen/coup_fou}\unskip
-
-\medskip\noindent\textbf{La tour : a1-a3.} Après 1.a4 a5, la colonne a est ouverte sur deux
-cases.
-\begin{figure}[H]
-\centering\includegraphics[width=\textwidth]{figs/coup_tour.pdf}
-\caption{La tour a1. Le front s'arrête sur le pion blanc a4, que le filtrage retire. Vers l'est,
-il s'arrête tout de suite sur le cavalier b1.}
-\end{figure}
-\input{gen/coup_tour}\unskip
-
-\medskip\noindent\textbf{La dame : d1-h5.} Après 1.e4 e5, la diagonale d1-h5 est ouverte.
-\begin{figure}[H]
-\centering\includegraphics[width=\textwidth]{figs/coup_dame.pdf}
-\caption{La dame d1 réunit les rayons du fou et de la tour. Seule la diagonale vers h5 est
-libre.}
-\end{figure}
-\input{gen/coup_dame}\unskip
-
-\medskip\noindent\textbf{Le roi : e1-e2.} Après 1.e4 e5, la case e2 est libre.
-\begin{figure}[H]
-\centering\includegraphics[width=\textwidth]{figs/coup_roi.pdf}
-\caption{Le roi e1. Sept de ses huit voisines sont hors du plateau ou occupées par ses propres
-pièces.}
-\end{figure}
-\input{gen/coup_roi}\unskip
-
-\calcul{Les quatre cas particuliers}{la section~\ref{th:speciaux} et le tableau de la
-section~\ref{th:reduit}}
-\medskip\noindent\textbf{La prise : 2.exd5.}
-\begin{figure}[H]
-\centering\includegraphics[width=\textwidth]{figs/coup_prise.pdf}
-\caption{1.e4 d5 2.exd5. La matrice a la même forme que pour e2-e4. La ligne $t$ de $T$ efface le
-pion noir de d5.}
-\end{figure}
-\input{gen/coup_prise}\unskip
-
-\medskip\noindent\textbf{La promotion : a7xb8=D.}
-\begin{figure}[H]
-\centering\includegraphics[width=\textwidth]{figs/coup_promotion.pdf}
-\caption{Une promotion avec prise. Le coefficient bleu vaut 5, et la matrice de retour contient
-$\tfrac15$.}
-\end{figure}
-\input{gen/coup_promotion}\unskip
-
-\medskip\noindent\textbf{La prise en passant : 3.exd6.}
-\begin{figure}[H]
-\centering\includegraphics[width=\textwidth]{figs/coup_enpassant.pdf}
-\caption{1.e4 a6 2.e5 d5 3.exd6 e.p. Trois cases changent. La case e5 se vide, d6 reçoit le pion
-blanc et d5 perd le pion noir.}
-\end{figure}
-\input{gen/coup_enpassant}\unskip
-
-\medskip\noindent\textbf{Le petit roque.} Le masque $M$ du roi ne contient pas g1. Le roque n'est
-pas un pas du roi, et le moteur l'ajoute à part, après avoir vérifié ses conditions.
-\begin{figure}[H]
-\centering\includegraphics[width=\textwidth]{figs/coup_roque.pdf}
-\caption{Roi e1-g1 et tour h1-f1. La matrice a deux coefficients hors de la diagonale.}
-\end{figure}
-\input{gen/coup_roque}\unskip
-
-\calcul{Une pièce clouée : du pseudo-légal au légal}{la section~\ref{th:echec}}
-Le cavalier e2 est cloué par la tour e8. Ses coups sont pseudo-légaux, mais chacun d'eux découvre
-le roi. Nous jouons Cc3 par la matrice $T$, puis nous testons l'échec sur la position obtenue.
-\begin{figure}[H]
-\centering\includegraphics[width=\textwidth]{figs/clouage.pdf}
-\caption{À gauche, les destinations pseudo-légales du cavalier. Au milieu, la position après Cc3
-et les cases attaquées par les noirs, en rouge. À droite, le produit du masque d'attaque par la
-case du roi vaut 1 en e1. Le coup est rejeté.}
-\end{figure}
-\input{gen/clouage}\unskip
-
-\calcul{Une partie de huit demi-coups}{la proposition~\ref{prop:partie}}
-Nous prenons la partie espagnole, variante d'échange, 1.e4 e5 2.Cf3 Cc6 3.Fb5 a6 4.Fxc6 dxc6. Le
-script multiplie les huit matrices, compose en parallèle les étiquettes $(\mathrm{src},
-\mathrm{coef})$, et vérifie que les deux écritures donnent la même matrice $G$ et la même
-position finale.
-
-\begin{python}
-from src.matrix_chess import reduced
-src, coef = reduced.identity()                 # G = I
-for coup in coups:                             # coups issus de g.legal_moves()
-    src, coef = reduced.compose(src, coef, reduced.pack([coup]))
-\end{python}
-
-\input{gen/composition}\unskip
-
-\begin{figure}[H]
-\centering\includegraphics[width=\textwidth]{figs/composition.pdf}
-\caption{À gauche, l'étiquette de chaque case. En e4, « ←e2 » signifie que le contenu de e4 vient
-de la case initiale e2. « 0 » marque une case vidée. En c6, l'étiquette « ←d7 » indique que le pion
-a pris le fou, lui-même venu de f1. La colonne f1 de $G$ est donc nulle.}
-\end{figure}
-
-\calcul{Le cimetière et les prédécesseurs}{les propositions~\ref{prop:cimetiere}
-et~\ref{prop:arriere}}
-\textbf{Le cimetière.} Pour la prise e4xd5, restreinte aux trois cases e4, d5 et à la première
-case du cimetière, le moteur donne
-\[ \input{gen/cimetiere}\unskip \]
-La matrice est une permutation, et son inverse est sa transposée.
-\begin{figure}[H]
-\centering\includegraphics[width=.5\textwidth]{figs/cimetiere.pdf}
-\caption{La prise e4xd5 dans l'espace à 94 dimensions. Les lignes orange séparent le plateau (64
-cases) du cimetière (30 cases). La pièce prise n'est plus effacée, elle est rangée en c0.}
-\end{figure}
-
-\textbf{Les prédécesseurs.} Pour la position de la section~\ref{th:retour}, où un cavalier blanc
-vient d'arriver en e5, \input{gen/retro}\unskip{} Le script rejoue le coup depuis chacun de ces
-six prédécesseurs et retrouve la position d'arrivée.
-
-\calcul{Le mat de Philidor retrouvé}{la section~\ref{th:impose}}
-\begin{python}
-from src.matrix_chess.impose import impose
-from src.matrix_chess.retro import is_smothered_mate
-chemin, final = impose(position, is_smothered_mate, max_plies=3)
-\end{python}
-Nous donnons au moteur la position de gauche et la seule consigne « mat étouffé », en 3
-demi-coups au plus. Il trouve \input{gen/etouffe}\unskip. La dame menace g7, la tour noire vient
-la défendre en g8, et le cavalier donne mat en f7.
-\begin{figure}[H]
-\centering\includegraphics[width=\textwidth]{figs/etouffe.pdf}
-\caption{La suite trouvée. Personne n'a fourni la position finale. Le programme l'a construite,
-puis reliée à la position de départ.}
-\end{figure}
-
-\calcul{Un lot de quatre fils}{la section~\ref{th:lots}}
-Depuis la position de départ, nous appliquons quatre coups d'un seul appel. Les coups s'écrivent
-\[ \input{gen/lots}\unskip \]
-où 64 désigne la sentinelle. Les quatre fils sont identiques aux positions obtenues en jouant
-chaque coup séparément.
-\begin{figure}[H]
-\centering\includegraphics[width=\textwidth]{figs/lots.pdf}
-\caption{Le parent et ses quatre fils, vus comme des lignes d'un tableau (cases a4 à h1, puis la
-sentinelle). Deux cellules seulement changent dans chaque fils (encadrés orange).}
-\end{figure}
-
-\calcul{Le décodage des plans et les lectures du roi}{la section~\ref{th:plans} et la
-proposition~\ref{prop:symetrie}}
-Dans la position de la section~\ref{th:plans}, le masque contient
-\input{gen/plans_total}\unskip. Voici cinq couples (plan, case de départ) et le coup décodé.
-\begin{center}\small\input{gen/plans_decode}\unskip\end{center}
-\input{gen/vue_roi}\unskip{} Enfin, les pions blancs de la position de départ s'écrivent comme un
-entier de 64 bits, et leur avance d'une case comme un décalage de 8 bits :
-\[ \input{gen/bitboard}\unskip \]
-
-\calcul{L'évaluation de trois positions}{la section~\ref{th:eval}}
-Le script calcule l'évaluation de deux façons, par la lecture groupée du moteur et par le produit
-scalaire $\langle X(b), E\rangle$ avec la matrice $X(b)$ construite explicitement. Les deux
-donnent le même nombre. Du point de vue des blancs,
-\[ \input{gen/evaluation}\unskip \]
-La position de départ est symétrique et vaut 0. Après 1.e4, le pion quitte une case à $-20$ pour
-une case à $+20$. Après 2.exd5, les blancs ont un pion de plus.
-
-\calcul{L'arbre jouet en (max, +)}{la proposition~\ref{prop:maxplus}}
-Les feuilles de l'arbre jouet valent 3, 12, 8, puis 2, 4, 6, puis 14, 5, 2. Avec
-\[ \input{gen/maxplus_A} \]
-le calcul donne
-\[ \begin{gathered}\input{gen/maxplus}\unskip\end{gathered} \]
-La racine vaut 3, comme par le minimax direct.
-
-\calcul{Le critère de décision et l'alpha-bêta}{la proposition~\ref{prop:intervalles}}
-Sur l'arbre jouet, le critère $L_1 \ge \max(U_2, U_3)$ est atteint après
-\input{gen/decision}\unskip. L'alpha-bêta lit le même nombre de feuilles dans les deux cas. Le
-critère d'intervalles et l'alpha-bêta s'arrêtent donc au même moment.
-
-\section{Tests de conformité}
-
-Les exemples précédents portent sur une position chacun. Les tests de conformité comparent le
-moteur à une référence indépendante sur un grand nombre de positions. Nous les avons relancés sur
-processeur pour ce rapport.
+\subsection{Le moteur est exact}
+Tous les tests de conformité passent (tableau~\ref{tab:tests}). Sur 50 parties aléatoires, soit
+9\,263 positions, les coups légaux, les mats, les pats et les nulles du moteur sont identiques à
+ceux de python-chess. Depuis la position de départ, le générateur par lots trouve
+\input{gen/perft_ref}\unskip{} positions aux profondeurs 1 à 5, les valeurs publiées.
 
 \begin{table}[H]
 \centering\small
@@ -1068,643 +734,526 @@ processeur pour ce rapport.
 \toprule
 Ce qui est vérifié & Référence & Résultat\\
 \midrule
-Coups légaux, mat, pat et nulles du moteur \code{numpy} & \code{python-chess}, sur 50 parties
-aléatoires, soit 9\,263 positions (\code{validate.py}) & identiques\\
+Coups légaux, mat, pat et nulles & \code{python-chess}, sur 50 parties aléatoires, soit 9\,263
+positions (\code{validate.py}) & identiques\\
 Règles, masques et matrices $T$ & 39 tests unitaires (\code{test\_engine}) & 39 réussis\\
-Forme réduite et étiquettes $(\mathrm{src}, \mathrm{coef})$ & matrices denses $64\times64$
-(\code{test\_reduced}, \code{test\_reduced\_gpu}) & 8 réussis\\
-Relation arrière, prédicats de mat, \code{impose} & parties rejouées vers l'avant
+Forme réduite et étiquettes de $G$ & matrices denses $64\times64$ (\code{test\_reduced},
+\code{test\_reduced\_gpu}) & 8 réussis\\
+Relation arrière, prédicats de mat, imposition & parties rejouées vers l'avant
 (\code{test\_retro}) & 9 réussis\\
-Générateur par lots et recherche & perft publiés sur 5 positions, \code{python-chess} sur 20
-parties aléatoires, negamax naïf, pleine largeur pour le score et pour le coup joué
-(\code{test\_gpu\_engine}) & 6 réussis, 1 réservé au GPU\\
+Génération par lots et recherche & perft publiés sur 5 positions, \code{python-chess}, negamax naïf,
+pleine largeur pour le score et le coup joué (\code{test\_gpu\_engine}) & 6 réussis, 1 réservé au
+GPU\\
 Pendule, résultat partiel, répétition & scénarios construits (\code{test\_search\_control}) & 7
 réussis\\
-Formules d'analyse et d'Elo & valeurs connues d'avance (\code{test\_analyse},
-\code{test\_duel}) & 7 réussis\\
+Formules d'analyse et d'Elo & valeurs connues (\code{test\_analyse}, \code{test\_duel}) & 7
+réussis\\
 \bottomrule
 \end{tabular}
-\caption{Les tests de conformité, relancés sur processeur le 25 novembre 2026. Le test réservé au
-GPU compare le noyau CUDA à la version \code{torch}. Il a été exécuté sur GPU à l'incrément 2
-\cite{inc2}.}
+\caption{Les tests de conformité, relancés sur processeur le 6 décembre 2026. Le test réservé au GPU
+compare le noyau CUDA à la version PyTorch. Il n'a pas été relancé pour ce rapport, faute de
+GPU.}\label{tab:tests}
 \end{table}
 
-\textbf{Les valeurs de référence du perft.} Le \emph{perft} compte toutes les positions
-atteignables à une profondeur donnée. Les valeurs exactes sont publiées \cite{perft}, et la
-moindre erreur dans les règles les modifie. Depuis la position de départ, notre générateur par
-lots trouve \input{gen/perft_ref}\unskip{} positions aux profondeurs 1 à 5, soit les valeurs
-publiées.
-\begin{figure}[H]
-\centering\includegraphics[width=.6\textwidth]{figs/perft_ref.pdf}
-\caption{Nombre de positions depuis la position de départ, recalculé par le script sur
-processeur.}
-\end{figure}
-
-\begin{note}
-\textbf{À retenir.} Sur chaque exemple, le calcul du moteur donne le résultat prévu par la
-théorie. Sur de grands ensembles de positions, le moteur produit les mêmes coups que
-\code{python-chess}, les mêmes nombres de positions que les valeurs publiées, et l'alpha-bêta par
-lots donne le même score et un coup de même valeur que la pleine largeur. L'écriture matricielle
-est donc juste. Reste à savoir ce qu'elle vaut en vitesse et en force de jeu.
-\end{note}
-
-% =====================================================================================================
-% =====================================================================================================
-\clearpage
-\part{Architecture du code et noyaux}
-
-Cette partie décrit le code tel qu'il est dans le dépôt, sous \code{src/matrix\_chess/}. Elle dit
-où chaque proposition de la partie~I est appliquée, et comment le même calcul est écrit trois
-fois, de la forme la plus lisible à la forme la plus rapide.
-
-\section{Les modules}
-
-Le moteur compte \input{gen/lignes_total}\unskip~lignes de Python hors tests et démonstrations,
-réparties en 14 modules. Tous dépendent de \code{engine.py}, qui sert de référence.
+\subsection{Le débit dépasse largement celui de Stockfish}
+Sur Kiwipete, le GPU compte $5{,}1\times10^{10}$ positions par seconde, soit
+\input{gen/perft}\unskip~fois le débit de Stockfish sur un cœur (figure~\ref{fig:debit}). Sur la
+position de départ, le rapport tombe à \input{gen/perft_depart}\unskip. Le calcul n'y dure que
+5 millisecondes, et nous supposons que les coûts fixes y pèsent davantage. Ce débit est du même
+ordre que celui annoncé pour perft\_gpu sur une carte bien plus ancienne. Nous ne revendiquons donc
+aucun progrès sur ce point.
 
 \begin{figure}[H]
-\centering\includegraphics[width=\textwidth]{figs/architecture.pdf}
-\caption{Les modules et leurs dépendances. Une flèche va d'un module vers celui qu'il importe. Les
-dépendances vers \code{engine.py}, communes à tous, et vers \code{validate.py}, qui convertit les
-positions de \code{python-chess}, ne sont pas tracées.}
+\centering\includegraphics[width=.8\textwidth]{figs/exp_debit.pdf}
+\caption{Débit d'une RTX PRO 6000 et de Stockfish sur un cœur, en perft de profondeur 6, sur les
+deux positions de test. L'échelle est logarithmique.}\label{fig:debit}
 \end{figure}
+
+\subsection{L'élagage réduit l'arbre d'un facteur proche de 2\,000}
+En profondeur~4 sur Kiwipete, on compte \input{gen/elagage}\unskip. À temps égal, l'alpha-bêta
+gagne 2 à 3 demi-coups. Moins de nœuds ne veut pourtant pas toujours dire moins de temps. Sur GPU,
+les petits lots laissent la carte sous-employée (figure~\ref{fig:noeuds}).
+
+\begin{figure}[H]
+\centering\includegraphics[width=\textwidth]{figs/exp_noeuds.pdf}
+\caption{Kiwipete, nœuds visités et temps de calcul selon la profondeur, pour la pleine largeur et
+trois découpages de l'alpha-bêta. Les deux échelles verticales sont
+logarithmiques.}\label{fig:noeuds}
+\end{figure}
+
+\subsection{La force progresse, mais reste loin de Stockfish}
+Les premières versions, en pleine largeur et en 3 minutes, perdent nettement
+(figure~\ref{fig:versions}). En 60~s plus 0,6~s, la pleine largeur marque 5,5 points sur 14 et
+l'alpha-bêta 7,5 sur 14. Sur les \input{gen/perf_parties}\unskip{} parties jouées contre un niveau
+défini, l'Elo de performance vaut \input{gen/perf_plein}\unskip{} pour la pleine largeur et
+\input{gen/perf_hybride}\unskip{} pour l'alpha-bêta. Les deux intervalles se recouvrent largement.
+
+Contre Stockfish sans bridage, sur 30 fils d'exécution, notre moteur visitait 1,3 fois plus de
+positions par seconde. Stockfish atteignait pourtant 65 demi-coups, contre 7 pour nous, et il a
+gagné les deux parties.
+
+\begin{figure}[H]
+\centering\includegraphics[width=.85\textwidth]{figs/exp_versions.pdf}
+\caption{Score contre Stockfish bridé, de 1320 Elo à sa force maximale, pour chaque version du
+moteur. La version au bogue de racine a perdu ses quatre parties
+(section~\ref{sec:bogue}).}\label{fig:versions}
+\end{figure}
+
+\subsection{La profondeur limite la qualité des coups}
+Un émulateur séquentiel du moteur a mesuré la perte moyenne du coup choisi selon la profondeur.
+Elle passe de 71 centipions en profondeur~4 à 20 en profondeur~8 (figure~\ref{fig:qualite}). Dans
+nos parties, la perte passe de \input{gen/phases}\unskip. En médiane, le coup décisif tombe au
+coup~10, et c'est le nôtre dans 35 parties sur 36. Le moteur perd ses parties à la sortie de
+l'ouverture.
+
+\begin{figure}[H]
+\centering\includegraphics[width=\textwidth]{figs/exp_qualite.pdf}
+\caption{À gauche, la perte par coup selon la profondeur, mesurée sur un émulateur du moteur. À
+droite, la perte selon le moment de la partie, sur 62 parties contre Stockfish
+bridé.}\label{fig:qualite}
+\end{figure}
+
+\subsection{Le tri des coups rapporte 127 Elo}
+Le tri MVV/LVA, qui place les prises en tête, ramène une recherche en profondeur~6 sur le gambit
+Dame de 21~s à 1,1~s (tableau~\ref{tab:recherche}). Sur 100 positions, il fait baisser la perte
+moyenne du coup choisi de 35,9 à 29,6 centipions (tableau~\ref{tab:filtres}).
 
 \begin{table}[H]
-\centering\small
-\input{gen/modules}\unskip
-\caption{Les 14 modules du moteur, dans l'ordre des couches. Les nombres de lignes sont comptés
-par le script.}
+\centering\small\input{gen/tab_recherche}\unskip
+\caption{Temps d'une recherche en profondeur 6 sur RTX PRO 6000, selon le découpage en vagues et le
+tri des fils.}\label{tab:recherche}
 \end{table}
 
-Les modules se rangent en quatre groupes.
-\begin{itemize}
-\item \textbf{La référence.} \code{engine.py} écrit les règles comme dans la partie~I, en
-\code{numpy}, avec les matrices $64\times64$ complètes. Il est lent et sert de vérité pour tous
-les tests.
-\item \textbf{Le chemin rapide.} \code{reduced.py}, \code{reduced\_gpu.py}, \code{gpu\_engine.py}
-et \code{gpu\_kernels.py} réécrivent le même calcul par lots, jusqu'au noyau CUDA.
-\item \textbf{La marche arrière.} \code{retro.py}, \code{impose.py} et
-\code{invert\_full\_game.py} appliquent les propositions~\ref{prop:cimetiere}
-et~\ref{prop:arriere}. Ils tournent sur processeur.
-\item \textbf{Les outils de mesure.} \code{validate.py}, \code{bench\_gpu.py}, \code{match.py},
-\code{duel.py} et \code{analyse.py} produisent les résultats de la partie~IV.
-\end{itemize}
-
-\section{Trois écritures du même coup}
-
-Le même coup existe sous trois formes dans le code. Chacune est testée contre la précédente.
-
 \begin{table}[H]
-\centering\small
-\begin{tabular}{>{\raggedright\arraybackslash}p{2.5cm}>{\raggedright\arraybackslash}p{3.9cm}>{\raggedright\arraybackslash}p{3.9cm}>{\raggedright\arraybackslash}p{3.9cm}}
-\toprule
- & Dense & Réduite & Noyau\\
-\midrule
-Module & \code{engine.py} & \code{reduced.py}, \code{reduced\_gpu.py} & \code{gpu\_kernels.py}\\
-Plateau & vecteur de 64 entiers & ligne de 65 octets, sentinelle comprise & 12 entiers de 64
-bits, un par sorte de pièce et par camp\\
-Coup & matrice $64\times64$, 4\,096 coefficients & ligne de 6 entiers & code de 64 bits\\
-Application & produit $T\,b$ & une lecture et une écriture groupées & 5 écritures d'octet\\
-Légalité & test d'échec sur chaque candidat, par masques d'attaque & test d'échec sur chaque
-candidat, vu depuis le roi & directe, par clouages et masque de parade\\
-Fondement & proposition~\ref{prop:coup} & proposition~\ref{prop:reduit} &
-propositions~\ref{prop:reduit} et~\ref{prop:symetrie}\\
-Rôle & référence et tests & pont vers le GPU, repli sur processeur & production sur GPU\\
-\bottomrule
-\end{tabular}
-\caption{Les trois écritures d'un coup. Les tests comparent la forme réduite à la forme dense,
-et le noyau à la forme réduite.}
+\centering\small\input{gen/tab_filtres}\unskip
+\caption{Filtre de qualité sur 100 positions, à 1~s par coup. La perte est l'écart avec le meilleur
+coup selon Stockfish.}\label{tab:filtres}
 \end{table}
 
-\section{La génération par lots en PyTorch}
-
-La fonction \code{expand} prend un lot de positions et renvoie tous leurs fils légaux. Sa version
-de référence, \code{expand\_torch}, enchaîne quatre étapes. En voici une version simplifiée.
-
-\begin{python}
-def expand_torch(B, cr, ep, color):
-    masque = pseudo_planes(B, cr, ep, color)           # (N, 70, 64)
-    n, m, double = decode(masque, B, ep, color)        # parents (M), coups (M, 6)
-    fils, ok, ccr, cep = _children(B[n], cr[n], roi[n], m, double, color)
-    return n[ok], m[ok], fils[ok], ccr[ok], cep[ok]    # coups legaux seulement
-\end{python}
-
-\begin{itemize}
-\item \textbf{\code{pseudo\_planes}} construit les 70 plans de la section~\ref{th:plans} par des
-décalages, pour tout le lot.
-\item \textbf{\code{decode}} extrait les indices non nuls du masque et calcule $t = f +
-\delta_p$. Une promotion donne quatre lignes, une par pièce de promotion.
-\item \textbf{\code{\_children}} applique les coups par la forme réduite, teste l'échec depuis le
-roi, et met à jour les droits de roque et la case de prise en passant.
-\item \textbf{Le filtrage} ne garde que les lignes où le roi n'est pas en échec.
-\end{itemize}
-
-\textbf{Exemple.} Sur un lot réel, les 29 positions obtenues après 1.e4 e5 et un coup blanc, les
-tableaux ont les formes suivantes.
-\begin{center}\small\input{gen/pipeline}\unskip\end{center}
-
-\textbf{Compilation.} Sur GPU, \code{torch.compile} fusionne en noyaux les opérations
-élémentaires de quatre fonctions, \code{pseudo\_planes}, \code{in\_check}, \code{\_pack} et
-\code{\_children}, avec des formes dynamiques. Un appel d'échauffement compile les deux camps avant que la pendule ne tourne.
-
-\textbf{Mémoire.} Les lots sont découpés en morceaux d'au plus 400\,000 parents sur GPU et
-20\,000 sur processeur. Le perft et la recherche descendent en profondeur morceau par morceau. Ils
-ne gardent en mémoire qu'un morceau et ses fils par niveau, jamais l'arbre entier. La profondeur
-n'est donc limitée que par le temps.
-
-\section{Le noyau CUDA fusionné}
-
-Le chemin PyTorch crée tous les candidats pseudo-légaux, puis en jette une partie. Le noyau de
-\code{gpu\_kernels.py} produit directement les coups légaux, sans créer de candidat. Il donne le
-même résultat, dans le même ordre, environ dix fois plus vite d'après les mesures de
-l'incrément~1. Il est écrit en C pour CUDA, dans une chaîne de caractères que CuPy compile à la
-volée. Sans CuPy, le moteur garde le chemin PyTorch sans rien signaler.
-
-\subsection{Un fil d'exécution par position}
-Le noyau \code{moves} lance un fil par position parente, par blocs de 128 fils. Chaque fil fait
-cinq choses.
-
-\textbf{1. Construire les bitboards.} Le fil lit les 64 cases de son plateau et remplit 12
-entiers de 64 bits, \code{own[1..6]} pour les pièces du camp au trait et \code{en[1..6]} pour
-celles de l'adversaire. Le décalage de la proposition~\ref{prop:decalage} devient
-\begin{python}
-U sh(U x, int dr, int dc) {     // bit s -> bit s + 8*dr + dc
-    U cols = (dc >= 0 ? (0xFF << dc) & 0xFF : 0xFF >> -dc) * 0x0101010101010101;
-    int s = 8 * dr + dc;
-    return (s >= 0 ? x << s : x >> -s) & cols;
-}
-\end{python}
-Le masque \code{cols} supprime les bits qui auraient changé de ligne en sortant par un bord.
-
-\textbf{2. Calculer les cases attaquées.} Le fil propage les rayons adverses comme dans la
-proposition~\ref{prop:rayon}, en retirant notre roi de l'occupation. Sans cela, le roi pourrait
-reculer le long du rayon qui l'attaque et se croire à l'abri derrière sa propre case.
-
-\textbf{3. Trouver les échecs et les clouages.} Depuis le roi, le fil suit les huit directions.
-Si la première pièce rencontrée est une pièce glissante adverse du bon type, c'est un échec. Si
-c'est une pièce amie et que la suivante est une pièce glissante adverse, la pièce amie est
-clouée, et le fil note sur lequel des quatre axes. C'est la proposition~\ref{prop:symetrie}
-appliquée deux fois.
-
-\textbf{4. Former le masque de parade.} Sans échec, toutes les cases d'arrivée sont permises.
-Avec un seul échec, seules le sont la case de la pièce qui donne échec et les cases entre elle et
-le roi. Avec deux échecs, aucune ne l'est, et seul le roi peut jouer.
-
-\textbf{5. Produire les plans.} Pour chacun des 70 plans, le fil calcule par décalages le masque
-des cases de départ, déjà légal. Une pièce clouée ne compte que dans les plans de son axe. Le roi
-ne va que sur une case non attaquée. La prise en passant, rare, est le seul coup que le fil joue
-puis vérifie.
-
-\subsection{Trois passes pour ranger les fils}
-Chaque parent a un nombre de fils différent, et les fils doivent tous écrire dans un seul tableau,
-sans se gêner. Le noyau procède en trois passes.
-
-\begin{itemize}
-\item \textbf{Passe 1, compter.} Chaque fil additionne le nombre de bits de ses 70 masques. Une
-promotion compte pour quatre. Aucun coup n'est écrit.
-\item \textbf{Passe 2, placer.} Une somme cumulée des compteurs, faite par PyTorch, donne à
-chaque parent le rang de son premier fils dans le tableau de sortie.
-\item \textbf{Passe 3, écrire.} Le noyau \code{moves} repasse sur chaque parent et écrit un code
-par coup, à partir de son rang.
-\end{itemize}
+Dans le duel de 200 parties, le moteur final ajoute le tri, les vagues adaptatives et une meilleure
+gestion du temps. Face à la version précédente, il marque \input{gen/duel}\unskip, avec
+\input{gen/duel_vnd}\unskip{} (figure~\ref{fig:duel}).
 
 \begin{figure}[H]
-\centering\includegraphics[width=\textwidth]{figs/passes.pdf}
-\caption{Les trois passes sur le lot de l'exemple précédent, calculées ici par le chemin PyTorch,
-qui donne les mêmes nombres. En haut, le compteur de chaque parent. En bas, la place de chaque
-parent dans le tableau des fils.}
+\centering\includegraphics[width=.8\textwidth]{figs/exp_duel.pdf}
+\caption{Écart d'Elo cumulé au fil du duel, avec son intervalle de confiance à
+95~\%.}\label{fig:duel}
 \end{figure}
-\noindent Sur ce lot, il y a \input{gen/passes}\unskip.
 
-Pour le dernier niveau d'un perft, la passe 1 suffit. Le noyau compte les feuilles sans jamais
-créer leurs positions, ce qui explique une bonne part du débit de la partie~IV.
-
-\subsection{Le code d'un coup et l'écriture des fils}
-Entre la passe 3 et la création des fils, chaque coup voyage sous la forme d'un seul entier de 64
-bits.
-
-\begin{figure}[H]
-\centering\includegraphics[width=.9\textwidth]{figs/code_coup.pdf}
-\caption{Les champs du code d'un coup, des bits de poids faible aux bits de poids fort. Le dessin
-n'est pas à l'échelle pour l'indice du parent, qui occupe les bits 18 à 63.}
-\end{figure}
-\noindent Par exemple, le coup e2-e4 du parent numéro 3 a pour code
-\[ \input{gen/code_coup}\unskip \]
-
-Un second noyau, \code{children}, lance un fil par fils. Il décode le coup, en déduit la ligne
-$(f, t, k, c, f', t')$, et applique les cinq écritures de la proposition~\ref{prop:reduit}. Le
-plateau de 65 octets est lu et écrit par mots de 64 bits. Le fil calcule aussi les droits de
-roque restants, d'après les cases de départ et d'arrivée, et la case de prise en passant, qui est
-le milieu de $f$ et $t$ après une avance double.
-
-\textbf{Vérification.} Un test compare le noyau au chemin PyTorch sur les positions de 300
-parties aléatoires et sur des cas rares de prise en passant, pour la recherche normale et pour la
-quiescence. Les fils doivent être identiques, dans le même ordre. Ce test demande un GPU. Nous ne
-l'avons pas relancé pour ce rapport.
-
-\section{La recherche : le \code{Searcher}}
-
-La classe \code{Searcher} choisit un coup dans un temps donné. Elle a trois niveaux.
-
-\begin{python}
-search(position, budget):
-    fils = expand(position)                    # les coups de la racine
-    pour profondeur = 1, 2, 3, ... :
-        si la profondeur suivante est prevue trop longue : arret
-        scores = root_scores(fils, profondeur) # groupes de 1, 1, 2, 4, 8 coups
-    jouer le coup de meilleur score
-
-value(lot, alpha, beta, restant):              # valeurs negamax de tout un lot
-    si restant == 0 : quiescence (evaluation, puis prises seulement)
-    pour chaque morceau de parents non encore coupes :
-        fils = expand(morceau)
-        trier les fils de chaque parent        # un seul tri pour tout le lot
-        pour chaque vague de rangs :
-            garder les fils dont le parent n'est pas coupe
-            v = value(fils, -beta, -max(alpha, meilleur), restant - 1)
-            meilleur[parent] = max(meilleur[parent], -v)
-    un parent sans coup legal vaut -MAT s'il est en echec, 0 sinon
-\end{python}
-
-\textbf{Des fenêtres par position.} Les bornes $\alpha$ et $\beta$ sont des vecteurs, avec une
-valeur par position du lot. La mise à jour du meilleur score de chaque parent est un maximum par
-groupe, fait en une opération. C'est le produit $(\max, +)$ de la
-proposition~\ref{prop:maxplus}, restreint aux fils de la vague.
-
-\textbf{Un seul tri.} Chaque fils reçoit une clé entière. Le moteur trie tout le lot une seule
-fois sur la paire (parent, clé), ce qui regroupe les fils par parent et les range du plus
-prometteur au moins prometteur. La clé place d'abord les prises et les promotions, de la plus
-grosse victime prise par le plus petit attaquant à l'inverse, puis les coups calmes, par
-évaluation statique. Une variante ajoute les coups calmes qui ont déjà provoqué des coupures.
-
-\textbf{Les vagues.} Le rang d'un fils chez son parent décide de sa vague, comme dans la
-section~\ref{th:vagues}. Le mode adaptatif estime la taille du sous-arbre du lot à partir du
-nombre de fils par parent et de la profondeur restante, puis choisit le découpage.
-
-\textbf{La racine.} Les coups de la racine sont cherchés par groupes de 1, 1, 2, 4 puis 8, le
-meilleur de l'itération précédente en premier. Le premier est cherché avec une fenêtre complète.
-Les suivants le sont avec une fenêtre qui s'arrête au meilleur score déjà connu. D'après la
-proposition~\ref{prop:alphabeta}, un coup qui ne dépasse pas ce score ne renvoie qu'une borne
-haute. Le code la place strictement sous le meilleur score, pour que le coup ne soit jamais
-choisi.
-
-\textbf{La pendule.} Avant chaque profondeur, le moteur prévoit sa durée à partir des deux
-précédentes. Si elle dépasse 1,5 fois le budget, il s'arrête. Si une profondeur dépasse quand
-même cette limite, elle est interrompue, et le moteur joue le meilleur coup parmi les groupes
-terminés. Ce choix est sûr dès que le premier groupe a fini.
-
-\textbf{La répétition.} Chaque position jouée laisse une clé, formée du plateau, des droits de
-roque et du trait. Un coup de la racine qui ramène à une position déjà vue n'est pas cherché et
-vaut 0. Le moteur l'évite donc quand il mène et le choisit quand il est perdu.
-
-\textbf{Les compteurs.} Pour chaque demi-coup de profondeur, le \code{Searcher} compte les
-parents développés, les parents coupés, et ceux que le premier fils a suffi à couper. Ce taux de
-coupure de la première vague mesure la qualité du tri.
-
-\section{Les outils de mesure}
-
-\textbf{\code{validate.py}} joue des parties aléatoires en parallèle avec \code{python-chess} et
-compare, à chaque position, les coups légaux, le mat, le pat et les nulles.
-
-\textbf{\code{bench\_gpu.py}} lance le perft sur GPU et la commande \code{go perft} de Stockfish
-sur les mêmes positions.
-
-\textbf{\code{match.py}} joue contre Stockfish avec une vraie pendule. Deux réglages reproduisent
-des conditions de référence. Le réglage \code{uci-elo} donne à Stockfish 60~s + 0,6~s par coup,
-1 thread et 16~Mo de table. Le réglage \code{machine} lui donne tous les cœurs sauf deux et 8~Go
-de table. Chaque coup est journalisé avec sa profondeur, ses nœuds et son temps.
-
-\textbf{\code{analyse.py}} fait évaluer chaque coup par Stockfish, avec les formules de Lichess
-\cite{lichess}. Une évaluation de $x$ centipions devient un pourcentage de gain
-\[ W(x) = 50 + 50\left(\frac{2}{1 + e^{-0{,}00368208\,x}} - 1\right), \]
-avec $x$ borné à $\pm1000$. La perte d'un coup est la baisse $\Delta W$ qu'il cause. Un coup est
-une imprécision à partir de 5 points, une erreur à partir de 10 et une gaffe à partir de 15. La
-précision d'un coup vaut $103{,}17\,e^{-0{,}04354\,\Delta W} - 2{,}17$, bornée entre 0 et 100.
-
-\textbf{\code{duel.py}} oppose deux réglages du moteur. Chaque ouverture, tirée au hasard et
-jugée équilibrée par Stockfish, est jouée deux fois avec les couleurs inversées. Si $p$ est le
-score moyen du candidat et $\sigma$ l'écart-type du score par partie sur $n$ parties, l'écart
-d'Elo et son intervalle à 95~\% sont
-\[ \Delta(p) = -400 \log_{10}\!\left(\frac1p - 1\right),\qquad
-\left[\Delta\!\left(p - 1{,}96\,\tfrac{\sigma}{\sqrt n}\right) ;\
-\Delta\!\left(p + 1{,}96\,\tfrac{\sigma}{\sqrt n}\right)\right]. \]
-
-\begin{note}
-\textbf{À retenir.} Le code écrit le même coup trois fois : en matrice dense pour la référence,
-en six entiers pour les lots, en bitboards pour le noyau CUDA. Chaque forme est testée contre la
-précédente. Le noyau produit directement les coups légaux, un fil par position, et range les fils
-en trois passes. La recherche traite des lots entiers, avec une fenêtre par position, un seul tri
-et des vagues.
-\end{note}
-
-% =====================================================================================================
-\clearpage
-\part{Résultats de l'étude}
-
-Cette partie contient les mesures. À la différence des calculs de la partie~II, elles dépendent
-du matériel, de l'adversaire et du hasard des parties.
-
-\section{Protocole}
-
-\textbf{Matériel.} Toutes les mesures viennent de RTX PRO 6000 louées à l'heure.
-
-\textbf{Adversaire.} Nous jouons contre Stockfish 16 installé sur la même machine, bridé par
-son option \code{UCI\_Elo} de 1320 Elo à sa force maximale.
-
-\textbf{Conditions de jeu.} Les premières séries se jouent en 3 minutes par camp. Les suivantes
-reprennent les conditions dans lesquelles Stockfish calibre son échelle Elo, soit 60~s + 0,6~s
-par coup, 1 thread et 16~Mo de table. Chaque série compte 2 parties par niveau, une avec chaque
-couleur.
-
-\textbf{Débit.} Nous mesurons le débit par le perft en profondeur 6, sur la position de départ
-et sur Kiwipete, contre la commande \code{go perft} de Stockfish.
-
-\textbf{Qualité des coups.} Stockfish évalue chaque coup de nos parties, à la manière de Lichess
-\cite{lichess}. La perte d'un coup est l'écart, en centipions, avec le meilleur coup selon
-Stockfish. Un filtre de qualité applique la même mesure à 100 positions tirées avec une graine
-fixe.
-
-\textbf{Comparaison de deux versions.} Un duel oppose deux réglages du moteur sur 100 ouvertures
-équilibrées, jouées chacune deux fois avec les couleurs inversées, en 10~s + 0,1~s. Nous en
-tirons un écart d'Elo et son intervalle de confiance à 95~\%.
-
-\begin{python}
-python -m src.matrix_chess.bench_gpu 6
-python -m src.matrix_chess.match --preset uci-elo --prune --waves hybride
-python -m src.matrix_chess.analyse filtre games.txt -n 100 --sortie filtre.csv
-python -m src.matrix_chess.duel --a "prune=1,waves=hybride,tri=statique" \
-    --b "prune=1,waves=adaptatif,tri=mvv" -n 100 --clock 10 --inc 0.1
-\end{python}
-
-\section{Mesures}
-
+\subsection{Synthèse}
 \begin{table}[H]
 \centering\small
-\begin{tabular}{>{\raggedright\arraybackslash}p{6.4cm}>{\raggedright\arraybackslash}p{8.6cm}}
+\begin{tabular}{>{\raggedright\arraybackslash}p{6.2cm}>{\raggedright\arraybackslash}p{8.4cm}}
 \toprule
 Mesure & Valeur\\
 \midrule
-Perft 6 sur Kiwipete & $5,1\times10^{10}$ positions/s sur GPU, 157 fois Stockfish sur un cœur\\
-Pleine largeur, conditions de calibration & 4 à 6 demi-coups, 5,5 points sur 14\\
-Alpha-bêta hybride, mêmes conditions & 7,5 points sur 14, dont 1,5 sur 2 contre Stockfish 2200\\
-Nœuds visités, Kiwipete en profondeur 4 & YBW visite 0,05~\% des nœuds de la pleine largeur\\
-Perte par coup selon la profondeur & 71 cp en profondeur 4, 20 cp en profondeur 8\\
-Filtre de qualité, 1~s par coup & de 35,9 à 29,6 cp entre les incréments 1 et 2\\
-Duel de 200 parties & \input{gen/duel}\unskip\\
+Débit, perft~6 sur Kiwipete & $5{,}1\times10^{10}$ positions par seconde, 157 fois Stockfish sur un
+cœur\\
+Élagage, Kiwipete en profondeur 4 & 0,05~\% des nœuds de la pleine largeur\\
+Pleine largeur contre Stockfish bridé & 4 à 6 demi-coups, 5,5 points sur 14, Elo de performance
+\input{gen/perf_plein}\unskip\\
+Alpha-bêta contre Stockfish bridé & 7,5 points sur 14, Elo de performance
+\input{gen/perf_hybride}\unskip\\
+Contre Stockfish sans bridage & 7 demi-coups contre 65, 0 point sur 2\\
+Perte par coup selon la profondeur & 71~cp en profondeur 4, 20~cp en profondeur 8\\
+Duel entre les deux versions & $+127$ Elo [$+90$ ; $+167$] sur 200 parties\\
 \bottomrule
 \end{tabular}
-\caption{Les mesures principales. Les valeurs viennent des rapports des incréments 1 et 2
-\cite{inc1,inc2}, sauf le duel, recalculé ici depuis ses données.}
+\caption{Les résultats principaux. Les mesures viennent des rapports des incréments~1 et~2
+\cite{inc1,inc2}. Les Elo de performance et le duel sont recalculés ici depuis leurs
+données.}\label{tab:synthese}
 \end{table}
-
-\subsection{Le débit}
-Le GPU compte $5,1\times10^{10}$ positions par seconde sur Kiwipete, soit
-\input{gen/perft}\unskip~fois le débit de Stockfish sur un cœur.
-\begin{figure}[H]
-\centering\includegraphics[width=.8\textwidth]{figs/exp_debit.pdf}
-\caption{Débit d'une RTX PRO 6000 et de Stockfish sur un cœur, sur les deux positions de test.}
-\end{figure}
-
-\subsection{La force en partie}
-Les premières versions, en pleine largeur, perdent nettement. Le passage à l'alpha-bêta par lots
-porte le score de 5,5 à 7,5 points sur 14.
-\begin{figure}[H]
-\centering\includegraphics[width=.85\textwidth]{figs/exp_versions.pdf}
-\caption{Score contre Stockfish bridé pour chaque version du moteur de l'incrément 1. Les versions
-v1 à v3 jouaient en 3+0, les versions v4 en conditions de calibration.}
-\end{figure}
-
-\subsection{L'effet de l'élagage}
-En profondeur 4 sur Kiwipete, la pleine largeur visite plus d'un milliard de nœuds, l'alpha-bêta
-quelques centaines de milliers. À temps égal, il gagne 2 à 3 demi-coups.
-\begin{figure}[H]
-\centering\includegraphics[width=\textwidth]{figs/exp_noeuds.pdf}
-\caption{Kiwipete, mesures de l'incrément 1. À gauche, les nœuds visités. À droite, le temps de
-calcul. Sur GPU, visiter moins de nœuds n'accélère pas toujours la recherche, car des lots trop
-petits laissent la carte sous-employée.}
-\end{figure}
-
-\subsection{La profondeur et la qualité des coups}
-La perte moyenne du coup choisi baisse quand la profondeur augmente. Dans nos parties, elle passe
-de 31 centipions sur les coups 1 à 10 à 56 sur les coups 11 à 20, avec 5~\% de gaffes. En médiane,
-le coup décisif tombe au coup 10, et c'est le nôtre dans 35 parties sur 36.
-\begin{figure}[H]
-\centering\includegraphics[width=\textwidth]{figs/exp_qualite.pdf}
-\caption{À gauche, la perte par coup selon la profondeur, mesurée sur un émulateur séquentiel du
-moteur (incrément 1). À droite, la perte selon le moment de la partie, sur les 62 parties de
-l'incrément 1.}
-\end{figure}
-
-\subsection{La comparaison des deux incréments}
-Le tableau suivant donne le temps d'une recherche en profondeur 6, sur cinq positions, selon le
-découpage en vagues et le tri. Le tri MVV/LVA ramène la position du gambit Dame de 21~s à 1,1~s.
-\begin{table}[H]
-\centering\small\input{gen/tab_recherche}\unskip
-\caption{Temps d'une recherche en profondeur 6 sur RTX PRO 6000 (incrément 2).}
-\end{table}
-
-Le filtre de qualité mesure ensuite la perte des coups choisis sur 100 positions, à 1~s par coup.
-\begin{table}[H]
-\centering\small\input{gen/tab_filtres}\unskip
-\caption{Filtre de qualité sur 100 positions (incrément 2). La perte est l'écart avec le meilleur
-coup selon Stockfish.}
-\end{table}
-
-Dans le
-duel, le moteur de l'incrément 2 marque \input{gen/duel}\unskip{} contre celui de l'incrément 1.
-\begin{figure}[H]
-\centering\includegraphics[width=.8\textwidth]{figs/exp_duel.pdf}
-\caption{Écart d'Elo cumulé au fil du duel, avec son intervalle de confiance à 95~\%.}
-\end{figure}
 
 % =====================================================================================================
-\clearpage
-\part{Discussion}
+\section{Discussion}\label{sec:discussion}
 
-\section{Leçons : quand le débit ne suffit pas}
+\subsection{Le débit ne fait pas la force}
+Notre moteur rejoue, sur GPU, le dilemme de Shannon. La pleine largeur est sa stratégie de type A.
+Elle profite à plein du débit, mais plafonne à quelques demi-coups, car l'arbre grossit d'un
+facteur 35 environ à chaque niveau. Stockfish, plus sélectif, visite moins de positions et voit
+neuf fois plus loin. La profondeur, et non le débit, décide de la qualité des coups.
 
-\subsection*{Le débit ne fait pas la force}
-Contre un Stockfish qui disposait de toute la machine, notre moteur visitait 1,3 fois plus de
-nœuds par seconde. Stockfish atteignait pourtant 65 demi-coups, contre 7 pour nous, et gagnait
-les deux parties. Son élagage concentre la recherche sur un petit nombre de lignes. Compter plus
-vite ne compense pas un arbre qui grossit d'un facteur 35 à chaque demi-coup.
+\subsection{Ce que la formulation matricielle apporte}
+L'écriture matricielle n'est pas un simple détour. Elle rend tous les coups identiques pour le
+calcul, ce qui permet les lots. Elle rend l'élagage vérifiable, puisque la pleine largeur sert de
+référence exacte. Elle relie l'alpha-bêta à B* par la convergence d'intervalles. Enfin, elle donne
+la marche arrière presque sans effort, grâce à la proposition~\ref{prop:arriere}.
 
-\subsection*{Trier vaut plus que découper}
-Nous attendions le gain principal des vagues, qui règlent la taille des lots. Il est venu du tri.
-Un bon premier fils provoque la coupure dès la première vague, quelle que soit la découpe. Si vous
-ne deviez garder qu'une optimisation de l'alpha-bêta par lots, gardez le tri des coups.
+Nos 70 plans rejoignent le codage des coups d'AlphaZero, en 73 plans \cite{silver2017}. Ce
+rapprochement suggère deux usages. Nos plans pourraient servir de sortie à un réseau de neurones.
+Compter leurs cases actives donnerait aussi la mobilité de chaque camp, sans calcul
+supplémentaire.
 
-\subsection*{Vérifiez le coup joué, pas seulement le score}
-Notre alpha-bêta renvoyait le bon score et jouait parfois un mauvais coup. En \emph{fail-soft},
-un coup réfuté renvoie une borne haute au lieu de sa vraie valeur. Cette borne pouvait égaler le
-score du meilleur coup, et \code{argmax} choisissait alors le coup réfuté. Tous les tests de
-score passaient. Le moteur a perdu ses 4 parties avant que nous trouvions le bogue. La correction
-place la borne strictement sous le meilleur score, et un test de la partie~II compare désormais
-le coup joué au minimax exact. Depuis, nous lançons le filtre de qualité avant tout match.
+\subsection{Comparaison avec les travaux antérieurs}
+Nos observations rejoignent celles de Strnad et Guid sur le reversi, pour qui le GPU ne paie que si
+les lots sont grands \cite{strnad}. Nos vagues l'illustrent. Le découpage le plus fin visite le
+moins de nœuds, mais il n'est pas le plus rapide. Notre débit de perft est du même ordre que celui
+de perft\_gpu \cite{perftgpu}. Les estimations publiées pour Zeta, entre 1\,770 et 2\,000 Elo selon
+les versions, sont proches de la nôtre \cite{zeta}. Ni les cadences ni les échelles ne sont
+cependant les mêmes.
 
-\subsection*{Gardez un résultat partiel plutôt que de prévoir le temps}
-Nous n'avons trouvé aucun moyen fiable de prévoir le temps que prendra une profondeur de plus. Le
-moteur cherche donc les coups de la racine par groupes de 1, 1, 2, 4 puis 8. Si le temps manque,
-il joue le meilleur coup parmi les groupes terminés. Un plafond arrête tout à 1,5 fois le budget.
+\subsection{Le bogue de la racine}\label{sec:bogue}
+Une erreur instructive mérite d'être rapportée. Dans l'alpha-bêta par lots, un coup réfuté ne
+renvoie qu'une borne haute. Cette borne pouvait égaler le score du meilleur coup, et le moteur
+choisissait alors parfois le coup réfuté. Tous les tests de score passaient, et seuls les matchs
+l'ont révélé, avec quatre défaites sur quatre. Un test compare désormais le coup joué, et non plus
+seulement le score, au minimax exact.
 
-\section{Limites}
+\subsection{Limites}
+Nos conclusions ont six limites, que nous énonçons pour éviter toute surinterprétation :
 \begin{itemize}
-\item \textbf{De petits échantillons.} Les séries contre Stockfish comptent 14 parties. Un écart
-de 2 points sur 14 indique une tendance, pas une mesure d'Elo.
-\item \textbf{Un duel entre deux versions du même moteur.} L'écart de $+127$ Elo est mesuré
-contre notre ancien moteur. Il ne dit pas combien nous gagnons contre Stockfish.
-\item \textbf{Un émulateur pour la perte par profondeur.} La courbe de 71 à 20 centipions vient
-d'un émulateur séquentiel sur processeur, pas du moteur GPU lui-même.
-\item \textbf{Des données incomplètes.} Les coups des 200 parties du duel et de 8 parties de la
-version v3 n'ont pas été conservés. Seuls leurs résultats le sont.
+\item \textbf{De petits échantillons.} Chaque série contre Stockfish compte 12 parties contre un
+niveau défini. L'Elo de performance est connu à 300 points près, et l'écart entre nos versions n'y
+est pas significatif.
+\item \textbf{Une calibration différente.} Nos matchs ont été joués à 60~s plus 0,6~s, alors que
+les niveaux de Stockfish~16 sont calibrés à 120~s plus 1~s, à 100 points près.
+\item \textbf{Un émulateur.} La courbe de perte selon la profondeur vient d'un émulateur séquentiel
+sur processeur, et non du moteur GPU.
+\item \textbf{Une mesure relative.} Le duel compare deux versions du même moteur. Il ne dit pas
+combien la seconde gagne contre Stockfish.
+\item \textbf{Des données incomplètes.} Les coups des 200 parties du duel et de 8 parties d'une
+série de l'incrément~1 n'ont pas été conservés. Seuls leurs résultats l'ont été.
+\item \textbf{Un moteur incomplet.} Il n'a ni table de transposition ni réseau d'évaluation, et il
+n'a tourné que sur un modèle de GPU.
 \end{itemize}
 
-\section{Pistes : sept hypothèses à tester}
+% =====================================================================================================
+\section{Perspectives}\label{sec:perspectives}
 
-Les leçons conduisent au même objectif, gagner de la profondeur utile, en particulier entre les
-coups 11 et 20. Les hypothèses sont classées par gain attendu sur la force de jeu. Aucune n'a
-encore été mesurée. Les outils déjà en place suffisent à tester chacune d'elles.
+Les résultats désignent un objectif clair, gagner de la profondeur utile, surtout entre les coups
+11 et 20. Les sept pistes suivantes sont classées par gain attendu. Aucune n'a encore été mesurée,
+et chacune se teste avec les outils existants.
 
-\begin{itemize}[itemsep=6pt]
-\item \textbf{1. Une table de transposition sur GPU.} Une même position peut être atteinte par
-plusieurs ordres de coups. Stockfish garde le résultat de chaque recherche dans une table et le
-réutilise. Notre moteur cherche la position autant de fois qu'elle apparaît. Les clés de position
-existent déjà (\code{position\_keys}). Une table consultée par lot avant chaque vague fournirait
-aussi le meilleur coup connu pour trier la première vague. \emph{Mesure} : nœuds par profondeur,
-puis duel de 200 parties.
+\begin{enumerate}[itemsep=5pt]
+\item \textbf{Une table de transposition sur GPU.} Une même position revient par plusieurs ordres
+de coups, et notre moteur la cherche autant de fois \cite{zobrist}. Une table consultée par lot,
+avant chaque vague, éviterait ces doublons et donnerait un meilleur premier coup à trier.
+\emph{Mesure} : nœuds par profondeur, puis duel.
+\item \textbf{Une évaluation pour la sortie d'ouverture.} Nos plans donnent la mobilité de chaque
+camp, et la sécurité du roi s'écrit comme les masques d'attaque. Un petit livre d'ouvertures serait
+l'option la moins coûteuse. \emph{Mesure} : perte sur les coups 11 à 20, puis duel.
+\item \textbf{Un élagage non exact.} Réduire la profondeur des coups tardifs, ou essayer d'abord de
+passer son tour, sont des gains classiques des moteurs alpha-bêta. Ils ne sont plus exacts, et seul
+le duel peut les valider. \emph{Mesure} : filtre de qualité, puis duel.
+\item \textbf{Un Elo absolu.} Il faut rejouer le moteur final contre Stockfish à 120~s plus 1~s, la
+cadence de sa calibration, avec plus de parties. \emph{Mesure} : Elo de performance et son
+intervalle.
+\item \textbf{L'analyse rétrograde sur GPU.} Les prédécesseurs se calculent avec les mêmes
+décalages que les coups, donc par lots. L'imposition d'une fin pourrait alors dépasser trois
+demi-coups. \emph{Mesure} : profondeur atteinte par l'imposition.
+\item \textbf{Une fin décrite en langage naturel.} Un modèle de langage pourrait traduire « mat
+étouffé » en prédicat fait de nos masques. Le moteur vérifie la position finale, mais la fidélité
+de la traduction resterait à contrôler sur des exemples.
+\item \textbf{Un arrêt fondé sur les intervalles.} L'écart entre les bornes des deux meilleurs
+coups, le taux de coupure de la première vague et la stabilité du meilleur coup pourraient décider
+quand arrêter la recherche. \emph{Mesure} : temps économisé sans perte de qualité.
+\end{enumerate}
 
-\item \textbf{2. Une évaluation adaptée à la sortie d'ouverture.} L'évaluation actuelle ne tient
-compte que du matériel et de tables de position fixes. Or les plans de coups contiennent déjà la
-mobilité de chaque camp, qui est le nombre de 1 du masque $(70, 64)$. La sécurité du roi s'écrit
-comme les masques d'attaque, restreints au voisinage du roi. Un petit livre d'ouvertures serait la
-solution la moins coûteuse. \emph{Mesure} : perte sur les coups 11 à 20, puis duel.
-
-\item \textbf{3. L'élagage non exact.} Les moteurs alpha-bêta réduisent couramment la profondeur
-des coups tardifs (LMR) et essaient d'abord de passer leur tour (coup nul). Aucune de ces deux
-techniques n'est exacte, et notre test d'égalité avec la pleine largeur ne s'applique plus.
-\emph{Mesure} : filtre de qualité, puis duel de 200 parties.
-
-\item \textbf{4. L'Elo du moteur de l'incrément 2.} Le duel mesure un progrès relatif. Il manque
-une mesure contre Stockfish dans ses conditions de calibration. \emph{Mesure} :
-\code{match.py -{}-preset uci-elo}, de 1320 à 2500 Elo, avec assez de parties pour obtenir un
-intervalle de confiance.
-
-\item \textbf{5. L'analyse rétrograde sur GPU.} La relation $b_{\text{prev}} = R\,b + c\,e_t$ se
-calcule avec les mêmes décalages que la marche avant. Le GPU pourrait donc générer par plans les
-prédécesseurs d'un lot de positions. La rencontre au milieu deviendrait l'intersection de deux
-ensembles de clés, ce qui permettrait d'imposer une condition finale au-delà de 3 demi-coups. Le
-problème se pose aussi comme une minimisation. La valeur d'un nœud devient sa distance au but, et
-l'alpha-bêta par lots sait déjà calculer un tel minimax. \emph{Mesure} : profondeur atteinte par
-\code{impose}.
-
-\item \textbf{6. Une contrainte en langage naturel.} Le prédicat « gagner par un mat étouffé » est
-déjà écrit en masques. Un modèle de langage pourrait traduire une consigne en un prédicat de ce
-type, construit uniquement avec les fonctions existantes. Le module \code{impose} trouverait
-ensuite le chemin. Le moteur vérifie que la position finale satisfait le prédicat. Il resterait à
-vérifier, sur des exemples, que le prédicat traduit fidèlement la consigne.
-
-\item \textbf{7. Un critère de convergence pour gérer le temps.} La
-section~\ref{th:intervalles} donne un critère de décision à la racine,
-$L(a) \ge \max_{b\ne a} U(b)$. Nous pouvons en tirer une règle d'arrêt plus fine que la pendule,
-à partir de quatre signaux que le moteur mesure déjà : l'écart $U - L$ entre le meilleur coup et
-le deuxième, le facteur de branchement effectif $N_d / N_{d-1}$, le taux de coupure de la
-première vague, et la stabilité du meilleur coup d'une profondeur à la suivante. \emph{Mesure} :
-temps économisé sans perte de qualité, d'après le filtre de qualité.
-\end{itemize}
-
+% =====================================================================================================
 \section{Conclusion}
+
 Les règles des échecs s'écrivent entièrement en décalages et en matrices, marche arrière comprise.
-Les calculs préparatoires le confirment sur chaque exemple et sur de grands ensembles de
-positions. Ce calcul tourne sur une carte graphique à $5\times10^{10}$ positions par seconde. Ce
-débit ne suffit pas à battre Stockfish, qui atteint 65 demi-coups là où notre moteur en atteint 7.
+Un coup est une matrice qui ignore la pièce jouée, et six entiers suffisent à l'appliquer. Ce
+calcul tourne sur une carte graphique à $5\times10^{10}$ positions par seconde, et le moteur produit
+les mêmes coups qu'une bibliothèque de référence.
 
-La force vient de la sélection des coups. L'alpha-bêta exact par lots a fait passer le score
-contre Stockfish de 5,5 à 7,5 points sur 14. Le tri MVV/LVA, les vagues adaptatives et la pendule
-ont ajouté $+127$ Elo. La formulation en intervalles décrit cette sélection en termes matriciels
-et fournit un critère d'arrêt explicite.
+Ce débit ne suffit pas à battre Stockfish, car la force vient de la sélection des coups.
+L'alpha-bêta exact par lots, puis le tri des coups et la gestion du temps, ont fait progresser le
+moteur jusqu'à un niveau d'environ 2\,000 Elo, connu à 300 points près.
 
-Si vous reprenez ce travail, commencez par la table de transposition et par l'évaluation à la
-sortie de l'ouverture. Lancez le filtre de qualité avant chaque match, et jugez chaque changement
-par un duel apparié.
+La formulation par intervalles donne à cette sélection un langage matriciel et un critère d'arrêt
+explicite. Les prochaines étapes sont la table de transposition et une meilleure évaluation à la
+sortie de l'ouverture, chacune jugée par un duel apparié.
 
-\begin{thebibliography}{9}
-\bibitem{knuth} D. E. Knuth et R. W. Moore, « An analysis of alpha-beta pruning »,
-\emph{Artificial Intelligence}, vol. 6, n° 4, 1975.
-\bibitem{ybw} R. Feldmann, \emph{Game Tree Search on Massively Parallel Systems}, thèse,
-université de Paderborn, 1993.
-\bibitem{michniewski} T. Michniewski, « Simplified Evaluation Function », Chess Programming Wiki,
-chessprogramming.org.
-\bibitem{perft} Chess Programming Wiki, page « Perft Results », chessprogramming.org.
-\bibitem{lichess} Lichess, page « Accuracy », lichess.org/page/accuracy.
+% =====================================================================================================
+\begin{thebibliography}{99}
+\bibitem{shannon} C. E. Shannon, « Programming a computer for playing chess », \emph{Philosophical
+Magazine}, série~7, vol.~41, n°~314, 1950.
+\bibitem{silver2018} D. Silver et al., « A general reinforcement learning algorithm that masters
+chess, shogi, and Go through self-play », \emph{Science}, vol.~362, p.~1140-1144, 2018.
+\bibitem{lc0} Projet Leela Chess Zero, moteur libre, \code{github.com/LeelaChessZero/lc0}.
+\bibitem{berliner} H. J. Berliner, « The B* tree search algorithm: a best-first proof procedure »,
+\emph{Artificial Intelligence}, vol.~12, n°~1, p.~23-40, 1979.
+\bibitem{knuth} D. E. Knuth et R. W. Moore, « An analysis of alpha-beta pruning », \emph{Artificial
+Intelligence}, vol.~6, n°~4, p.~293-326, 1975.
+\bibitem{schaeffer} J. Schaeffer, « The history heuristic and alpha-beta search enhancements in
+practice », \emph{IEEE Transactions on Pattern Analysis and Machine Intelligence}, vol.~11, n°~11,
+p.~1203-1212, 1989.
+\bibitem{zobrist} A. L. Zobrist, « A new hashing method with application for game playing »,
+rapport technique~88, université du Wisconsin, 1970.
+\bibitem{plaat} A. Plaat, J. Schaeffer, W. Pijls et A. de Bruin, « Best-first fixed-depth minimax
+algorithms », \emph{Artificial Intelligence}, vol.~87, n°~1-2, p.~255-293, 1996.
+\bibitem{michniewski} T. Michniewski, « Simplified Evaluation Function », \emph{Chess Programming
+Wiki}, \code{chessprogramming.org}.
+\bibitem{nasu} Y. Nasu, « Efficiently updatable neural-network-based evaluation functions for
+computer shogi », rapport en japonais, 2018.
+\bibitem{sfnnue} Équipe Stockfish, « Introducing NNUE evaluation », blog de Stockfish, août 2020.
+\bibitem{slate} D. J. Slate et L. R. Atkin, « CHESS 4.5, the Northwestern University chess
+program », dans P. W. Frey (dir.), \emph{Chess Skill in Man and Machine}, Springer, 1977,
+p.~82-118.
+\bibitem{silver2017} D. Silver et al., « Mastering chess and shogi by self-play with a general
+reinforcement learning algorithm », \code{arXiv:1712.01815}, 2017, tableau~S2.
+\bibitem{marsland} T. A. Marsland et M. Campbell, « Parallel search of strongly ordered game
+trees », \emph{ACM Computing Surveys}, vol.~14, n°~4, p.~533-551, 1982.
+\bibitem{feldmann} R. Feldmann et al., « Distributed game-tree search », \emph{ICCA Journal},
+vol.~12, n°~2, p.~65-73, 1989.
+\bibitem{hyatt} R. M. Hyatt, « The dynamic tree-splitting parallel search algorithm », \emph{ICCA
+Journal}, vol.~20, n°~1, p.~3-19, 1997.
+\bibitem{deepblue} M. Campbell, A. J. Hoane Jr. et F.-h. Hsu, « Deep Blue », \emph{Artificial
+Intelligence}, vol.~134, n°~1-2, p.~57-83, 2002.
+\bibitem{rocki2010} K. Rocki et R. Suda, « Parallel minimax tree searching on GPU », \emph{Parallel
+Processing and Applied Mathematics (PPAM 2009)}, Springer, 2010.
+\bibitem{strnad} D. Strnad et N. Guid, « Parallel alpha-beta algorithm on the GPU », \emph{Journal
+of Computing and Information Technology}, vol.~19, n°~4, 2011.
+\bibitem{johnson} C. Johnson, L. Barford, S. M. Dascalu et F. C. Harris Jr., « CUDA implementation
+of computer go game tree search », \emph{Information Technology: New Generations}, Springer, 2016.
+\bibitem{rocki2011} K. Rocki et R. Suda, « Large-scale parallel Monte Carlo tree search on GPU »,
+\emph{IPDPS Workshops}, p.~2034-2037, 2011.
+\bibitem{pgx} S. Koyamada et al., « Pgx: hardware-accelerated parallel game simulators for
+reinforcement learning », \emph{NeurIPS 36, Datasets and Benchmarks}, 2023.
+\bibitem{zeta} S. Matovic, Zeta, moteur d'échecs en OpenCL, \emph{Chess Programming Wiki},
+\code{chessprogramming.org/Zeta}.
+\bibitem{perftgpu} A. Banerjee, perft\_gpu, \code{github.com/ankan-ban/perft\_gpu}, annoncé sur le
+forum TalkChess en 2013.
+\bibitem{edelkamp} S. Edelkamp, D. Sulewski et C. Yücel, « GPU exploration of two-player games with
+perfect hash functions », \emph{Symposium on Combinatorial Search (SoCS)}, p.~23-30, 2010.
+\bibitem{cuninghame} R. A. Cuninghame-Green, \emph{Minimax Algebra}, Lecture Notes in Economics and
+Mathematical Systems~166, Springer, 1979.
+\bibitem{baccelli} F. Baccelli, G. Cohen, G. J. Olsder et J.-P. Quadrat, \emph{Synchronization and
+Linearity}, Wiley, 1992.
+\bibitem{thompson} K. Thompson, « Retrograde analysis of certain endgames », \emph{ICCA Journal},
+vol.~9, n°~3, p.~131-139, 1986.
+\bibitem{lomonosov} « Lomonosov Tablebases », \emph{Chess Programming Wiki},
+\code{chessprogramming.org}.
+\bibitem{syzygy} Lichess, « 7-piece Syzygy tablebases are complete », blog de Lichess, 2018.
+\bibitem{elo} A. E. Elo, \emph{The Rating of Chessplayers, Past and Present}, Arco, 1978.
+\bibitem{sfelo} Équipe Stockfish, commit \code{a08b8d4}, « Update UCI\_Elo parameterization »,
+\code{github.com/official-stockfish/Stockfish}, 2023.
+\bibitem{fishtest} Équipe Stockfish, « Fishtest mathematics », documentation de Fishtest.
+\bibitem{lichess} Lichess, « Lichess Accuracy metric », \code{lichess.org/page/accuracy}.
+\bibitem{pythonchess} N. Fiekas, python-chess, bibliothèque Python,
+\code{python-chess.readthedocs.io}.
+\bibitem{perft} « Perft Results », \emph{Chess Programming Wiki}, \code{chessprogramming.org}.
 \bibitem{inc1} Projet \code{chess-gpu}, \emph{Incrément 1 : moteur matriciel sur GPU},
-\code{docs/etudes/2026-11-24\_increment1-gpu/rapport\_gpu.pdf}.
+\code{docs/etudes/2026-11-24\_increment1-gpu/}, 2026.
 \bibitem{inc2} Projet \code{chess-gpu}, \emph{Incrément 2 : qualité, tri, vagues, pendule},
-\code{docs/etudes/2026-11-24\_increment2/rapport\_inc2.pdf}.
-\bibitem{theorie} Projet \code{chess-gpu}, \code{docs/king\_matrix.md} et
-\code{docs/matrix\_chess.md}.
+\code{docs/etudes/2026-11-24\_increment2/}, 2026.
 \end{thebibliography}
 
 % =====================================================================================================
 \appendix
+\section{Preuves}\label{an:preuves}
+
+\begin{proof}[Preuve de la proposition~\ref{prop:decalage}]
+Par définition du produit, $(S_{d} M)_{ij} = \sum_k (S_{d})_{ik} M_{kj}$. Le seul terme non nul est
+celui où $k = i - d$, et il n'existe que si $0 \le i - d \le 7$. Donc $(S_d M)_{ij}$ vaut
+$M_{i-d,\,j}$, ou 0 si la ligne sort du plateau. Le même calcul, à droite avec $S_{d_c}^{\top}$,
+décale les colonnes.
+\end{proof}
+
+\begin{proof}[Preuve de la proposition~\ref{prop:pas}]
+D'après la proposition~\ref{prop:decalage}, $\shift(P, d)$ marque la case d'arrivée du pas $d$ si
+elle existe, et rien sinon. L'union sur $D$ marque donc toutes les arrivées possibles. La pièce
+peut s'y poser si la case est vide ou adverse, ce qu'exprime $\neg\,\text{ami}$. Une somme de copies
+décalées d'une matrice est, par définition, sa convolution par le noyau des décalages.
+\end{proof}
+
+\begin{proof}[Preuve de la proposition~\ref{prop:rayon}]
+Par récurrence sur $k$. Pour $k = 1$, $\text{front}_1$ marque $s + d$ si elle existe. Supposons la
+propriété vraie au rang $k$. Le masque $\text{front}_k \wedge \text{vide}$ garde $s + kd$ seulement
+si cette case est vide, et le décalage la porte en $s + (k+1)d$. La propriété vaut donc au rang
+$k + 1$. Le plateau a 8 cases de large, et 7 pas suffisent.
+\end{proof}
+
+\begin{proof}[Preuve de la proposition~\ref{prop:coup}]
+(1) La ligne $t$ de $T$ ne contient que $k$, en colonne $f$. La ligne $f$ est nulle, et les autres
+sont celles de l'identité.
+
+(2) On a $T e_t = e_t - e_t = 0$. Les images des 63 autres vecteurs de
+base sont $k\,e_t$ pour $e_f$, et $e_s$ pour les autres. Elles sont indépendantes, donc le rang vaut
+63 et le noyau est engendré par $e_t$.
+
+(3) $R$ recopie $\tfrac1k (Tb)_t = b_f$ en $f$ et met 0 en
+$t$, ce qui redonne $b$ si et seulement si $b_t = 0$.
+\end{proof}
+
+\begin{proof}[Preuve de la proposition~\ref{prop:speciaux}]
+On utilise $E_{ab}E_{cd} = E_{ad}$ si $b = c$, et 0 sinon. Si $c \notin \{f, t\}$, tous les produits
+croisés de $T_{f\to t}\,D_c$ s'annulent, et il reste $T_{f\to t} - E_{cc}$, la matrice de la prise
+en passant. Pour le roque, les ensembles $\{f, t\}$ et $\{f', t'\}$ sont disjoints. Les produits
+croisés s'annulent encore, et le résultat est la somme des deux coups simples, qui ne dépend pas de
+l'ordre des facteurs.
+\end{proof}
+
+\begin{proof}[Preuve de la proposition~\ref{prop:reduit}]
+Pour un coup simple, une prise ou une promotion, les deux premières écritures sont le point (1) de
+la proposition~\ref{prop:coup}. Les trois autres visent la case 64 et y écrivent 0, ou $b_{64}$, qui
+vaut 0. Pour la prise en passant, $b'_c = 0$ est l'effet de $D_c$. Pour le roque, les deux dernières
+écritures appliquent le point (1) à la tour. Dans tous les cas, la case 64 ne reçoit que des zéros.
+\end{proof}
+
+\begin{proof}[Preuve de la proposition~\ref{prop:partie}]
+$T$ a une ligne nulle ($f$), une colonne nulle ($t$), le coefficient $k$ en $(t, f)$ et des 1 sur
+le reste de la diagonale. Elle a donc au plus un coefficient non nul par ligne et par colonne. Si
+$A$ et $B$ ont cette propriété, la ligne $i$ de $AB$ est un multiple d'une seule ligne de $B$, et
+de même pour les colonnes.
+
+La ligne $t$ de $T G$ vaut $k$ fois la ligne $f$ de $G$, sa ligne $f$ est nulle, et les autres sont
+inchangées. Ce sont les écritures annoncées.
+
+Les lignes non nulles de $G$ ont leurs coefficients dans des colonnes distinctes. Elles sont donc
+indépendantes, et le rang de $G$ est leur nombre.
+\end{proof}
+
+\begin{proof}[Preuve de la proposition~\ref{prop:cimetiere}]
+Pour un coup simple, $x_t = 0$ avant le coup, et échanger les coordonnées $f$ et $t$ pose la pièce
+en $t$ et le zéro en $f$. Pour une prise, une case libre $g$ du cimetière vaut 0, et le cycle
+$f \to t \to g \to f$ pose la pièce en $t$, la pièce prise en $g$ et le zéro en $f$. Une matrice de
+permutation est orthogonale, d'où son inverse. Une promotion multiplie une ligne par $k \ne 0$, ce
+qui garde la matrice inversible.
+\end{proof}
+
+\begin{proof}[Preuve de la proposition~\ref{prop:arriere}]
+Après le coup, $b_f = 0$. Le vecteur $R\,b$ porte $b_t$ en $f$ et 0 en $t$, donc $T R\,b = b$.
+Comme $T e_t = 0$, on a $T(R\,b + c\,e_t) = b$ pour tout $c$. Réciproquement, si $T x = b$, alors
+$x_s = b_s$ hors de $f$ et $t$, et $x_f = b_t$. Seule la coordonnée $x_t$ reste libre, d'où
+$x = R\,b + x_t\, e_t$.
+\end{proof}
+
+\begin{proof}[Preuve de la proposition~\ref{prop:symetrie}]
+Les ensembles de pas du roi et du cavalier sont symétriques : si $d$ est un pas, $-d$ en est un
+aussi. Pour une pièce glissante, les cases strictement comprises entre $s$ et $r$ sont les mêmes
+dans les deux sens, et la condition de chemin libre de la proposition~\ref{prop:rayon} aussi. Un
+pion attaque en diagonale vers l'avant. La case d'où il attaque $r$ est donc en diagonale de $r$,
+dans le sens opposé.
+\end{proof}
+
+\begin{proof}[Preuve de la proposition~\ref{prop:maxplus}]
+On a $(A \otimes (-v))_i = \max_j (A_{ij} - v_j)$. Les termes où $j$ n'est pas un fils de $i$
+valent $-\infty$ et ne comptent pas. Il reste le maximum de $-v_j$ sur les fils $j$ de $i$, qui est
+la définition du negamax.
+\end{proof}
+
+\begin{proof}[Preuve de la proposition~\ref{prop:intervalles}]
+Le maximum et l'application $x \mapsto -x$ sont monotones. Remplacer les bornes d'une feuille par
+sa valeur exacte ne peut donc que relever les $L$ et abaisser les $U$ de ses ancêtres. L'arbre a un
+nombre fini de feuilles, et quand toutes sont lues, $L = U$ partout. Enfin, si $L(a) \ge U(b)$ pour
+tout autre coup $b$, alors $v(a) \ge L(a) \ge U(b) \ge v(b)$.
+\end{proof}
+
+Cette itération monotone sur un ensemble fini est une itération de Kleene. Elle atteint son point
+fixe en un nombre fini de pas, sans la vitesse géométrique qu'assurerait une contraction au sens de
+Banach.
+
+% =====================================================================================================
+\section{Exemples calculés par le moteur}\label{an:exemples}
+
+Tous les nombres de cette annexe sont produits par \code{gen\_figures.py}, qui vérifie au passage
+chaque égalité annoncée. Pour chaque coup, $S$ désigne les cases qui changent, et les matrices sont
+restreintes à ces cases.
+
+\subsection*{Le coup simple e2-e4}
+\input{gen/coup_pion}\unskip
+
+\subsection*{La prise 2.exd5}
+\input{gen/coup_prise}\unskip
+
+\subsection*{La promotion a7xb8=D}
+\input{gen/coup_promotion}\unskip
+
+\subsection*{La prise en passant 3.exd6}
+\input{gen/coup_enpassant}\unskip
+
+\subsection*{Le petit roque}
+\input{gen/coup_roque}\unskip
+
+\subsection*{Le cimetière}
+Pour la prise e4xd5, restreinte à e4, d5 et à la première case du cimetière :
+\[ \input{gen/cimetiere}\unskip \]
+
+\subsection*{Un lot de quatre coups}
+Les coups e2-e4, d2-d4, Cg1-f3 et Cb1-c3, appliqués d'un seul appel à la position de départ, où 64
+désigne la sentinelle :
+\[ \input{gen/lots}\unskip \]
+
+\subsection*{Le décodage des plans}
+Cinq coups de la position de la figure~\ref{fig:plans}, retrouvés à partir de leur plan et de leur
+case de départ.
+\begin{center}\small\input{gen/plans_decode}\unskip\end{center}
+
+\subsection*{Les bitboards}
+Les pions blancs de la position de départ, et leur avance d'une case :
+\[ \input{gen/bitboard}\unskip \]
+
+\subsection*{L'arbre jouet en algèbre (max, +)}
+Les feuilles valent 3, 12, 8, puis 2, 4, 6, puis 14, 5, 2. Avec
+\[ \input{gen/maxplus_A} \]
+le calcul donne
+\[ \begin{gathered}\input{gen/maxplus}\unskip\end{gathered} \]
+
+\subsection*{Les formes des tableaux dans la génération par lots}
+\begin{center}\small\input{gen/formes}\unskip\end{center}
+
+% =====================================================================================================
 \section{Notations}
 \begin{table}[H]
 \centering\small
-\begin{tabular}{l>{\raggedright\arraybackslash}p{8.6cm}}
+\begin{tabular}{l>{\raggedright\arraybackslash}p{9cm}}
 \toprule
 Symbole & Sens\\
 \midrule
-$B\in\mathbb{Z}^{8\times8}$ & plateau ; $+1$ à $+6$ du pion au roi blancs, valeurs négatives pour les noirs, 0 vide\\
-$b\in\mathbb{Z}^{64}$ & plateau aplati, case $(i,j)$ à l'indice $8i+j$, a8 $=0$, h1 $=63$\\
+$B$, $b$ & plateau en matrice $8\times8$, et en vecteur de 64 entiers\\
 $\shift(M, d_r, d_c)$ & décalage de $d_r$ lignes et $d_c$ colonnes, des zéros entrant par le bord\\
 $E_{ab}$ & matrice $64\times64$ contenant un seul 1, en ligne $a$ et colonne $b$\\
-$T = I - E_{ff} - E_{tt} + k\,E_{tf}$ & matrice d'un coup de $f$ vers $t$, de coefficient de promotion $k$\\
+$T^{(k)}_{f\to t}$ & matrice d'un coup de $f$ vers $t$, $I - E_{ff} - E_{tt} + k\,E_{tf}$\\
+$D_c$ & matrice qui vide la case $c$, $I - E_{cc}$\\
 $R$ & matrice de retour d'un coup\\
-$G = T_n\cdots T_1$ & opérateur d'une partie, stocké en étiquettes $(\mathrm{src}, \mathrm{coef})$\\
-$x\in\mathbb{Z}^{94}$, $\tilde T$ & espace étendu avec cimetière, où les coups sont monomiaux\\
-$(A\otimes x)_i = \max_j(A_{ij}+x_j)$ & produit dans le semi-anneau $(\max, +)$\\
+$G$ & opérateur d'une partie, produit des matrices de ses coups\\
+$(A\otimes x)_i$ & produit dans le semi-anneau $(\max, +)$, $\max_j(A_{ij}+x_j)$\\
 $[L, U]$ & intervalle qui encadre la valeur d'un nœud\\
 \bottomrule
 \end{tabular}
 \end{table}
 
 \section{Glossaire}
-\textbf{Centipion (cp)} : un centième de la valeur d'un pion, unité des évaluations.
+\textbf{Centipion (cp).} Un centième de la valeur d'un pion, unité des évaluations.
 
-\textbf{Elo} : échelle de force. Un écart de 100 points donne au plus fort environ 64~\% des
-points.
+\textbf{Coup pseudo-légal.} Coup permis par le déplacement de la pièce, mais qui peut laisser son
+roi en échec.
 
-\textbf{Fail-soft} : variante de l'alpha-bêta qui renvoie, quand un nœud est coupé, la borne la
-plus serrée possible plutôt que la borne de la fenêtre.
+\textbf{Demi-coup.} Un coup d'un seul camp. Une profondeur de 8 demi-coups correspond à 4 coups de
+chaque camp.
 
-\textbf{Kiwipete} : position de test classique pour le perft, riche en roques, en prises en
-passant et en promotions.
+\textbf{Kiwipete.} Position de test classique pour le perft, riche en roques, en prises en passant
+et en promotions.
 
-\textbf{MVV/LVA} : \emph{Most Valuable Victim, Least Valuable Attacker}. Le moteur essaie d'abord
-la prise de la plus grosse pièce par la plus petite.
+\textbf{MVV/LVA.} Ordre des prises, de la plus grosse victime prise par le plus petit attaquant
+jusqu'à l'inverse.
 
-\textbf{Perft} : nombre exact de positions atteignables en $d$ demi-coups. Il sert à valider un
+\textbf{Perft.} Nombre exact de positions atteignables en $d$ demi-coups. Il sert à valider un
 générateur de coups et à mesurer son débit.
 
-\textbf{Quiescence} : prolongement de la recherche limité aux prises, pour ne pas évaluer une
-position au milieu d'un échange.
+\textbf{Quiescence.} Prolongement de la recherche limité aux prises, pour ne pas noter une position
+au milieu d'un échange.
 
-\textbf{uci-elo} : nos conditions de match qui reproduisent la calibration de Stockfish, soit
-60~s + 0,6~s, 1 thread et 16~Mo de table.
+\textbf{Young Brothers Wait.} Règle de parallélisation où le fils aîné est cherché seul avant ses
+frères.
 
-\textbf{YBW} : \emph{Young Brothers Wait}. Le moteur cherche l'aîné seul avant ses frères, pour
-obtenir une fenêtre qui permettra de les couper.
+% =====================================================================================================
+\section{Code et reproduction}\label{an:code}
+\begin{table}[H]
+\centering\small\input{gen/modules}\unskip
+\caption{Les 14 modules du moteur. Les nombres de lignes sont comptés par le script.}
+\end{table}
 
-\section{Reproduire}
-Depuis la racine du dépôt :
-\begin{python}
+Depuis la racine du dépôt, ces commandes régénèrent les figures, compilent ce rapport, vérifient la
+longueur de ses paragraphes et relancent les principaux tests :
+\begin{commandes}
 python docs/etudes/2026-11-25_synthese/gen_figures.py
 cd docs/etudes/2026-11-25_synthese && latexmk -pdf synthese.tex
+python docs/etudes/2026-11-25_synthese/controle_paragraphes.py
 python -m unittest src.matrix_chess.test_engine src.matrix_chess.test_retro
 python -m unittest src.matrix_chess.test_gpu_engine
-\end{python}
-Le script calcule les figures et toutes les valeurs des parties~II et~III depuis le moteur. Dans la
-partie~IV, il recalcule le duel et trace les données figées des incréments. Une seule courbe
-reprend des valeurs publiées ailleurs, la perte par profondeur, tirée du rapport de l'incrément 1
-\cite{inc1}. La théorie de référence du dépôt se trouve dans \cite{theorie}.
+\end{commandes}
 
 \end{document}

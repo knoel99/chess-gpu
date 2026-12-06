@@ -1,0 +1,17 @@
+\begin{tabular}{llllll}
+\toprule
+Pièce ou coup & Exemple & Coups légaux & Matrice $T$ & Ligne $(f, t, k, c, f', t')$ & Plan\\
+\midrule
+Pion & e2-e4 & 3 & $T_{52\to 36}$ & $(52, 36, 1, 64, 64, 64)$ & 65 (P2)\\
+Cavalier & d4-f5 & 7 & $T_{35\to 29}$ & $(35, 29, 1, 64, 64, 64)$ & 59 (C4)\\
+Fou & d4xb6 & 9 & $T_{35\to 17}$ & $(35, 17, 1, 64, 64, 64)$ & 1 (NO2)\\
+Tour & d4xd7 & 10 & $T_{35\to 11}$ & $(35, 11, 1, 64, 64, 64)$ & 30 (N3)\\
+Dame & d4-h4 & 23 & $T_{35\to 39}$ & $(35, 39, 1, 64, 64, 64)$ & 52 (E4)\\
+Roi & e4-d4 & 5 sur 8 & $T_{36\to 35}$ & $(36, 35, 1, 64, 64, 64)$ & 42 (O1)\\
+\midrule
+Prise (pion) & e4xd5 & 2 & $T_{36\to 27}$ & $(36, 27, 1, 64, 64, 64)$ & 66 (PxO)\\
+Promotion & a7xb8=D & 4 & $T^{(5)}_{8\to 1}$ & $(8, 1, 5, 64, 64, 64)$ & 67 (PxE)\\
+Prise en passant & e5xd6 & 2 & $T_{28\to 19}\,D_{27}$ & $(28, 19, 1, 27, 64, 64)$ & 66 (PxO)\\
+Petit roque & e1-g1 & 3 & $T_{60\to 62}\,T_{63\to 61}$ & $(60, 62, 1, 64, 63, 61)$ & 68 (O-O)\\
+\bottomrule
+\end{tabular}
